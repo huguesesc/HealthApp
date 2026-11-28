@@ -5,8 +5,8 @@ import SwiftData
 // MARK: - Proposals (pending writes awaiting user confirmation)
 
 /// One per-food row of the model's portion assumptions, shown on the meal card so
-/// the user can catch bad gram guesses before saving. Display-only: the stored
-/// `Meal` keeps totals + raw text.
+/// the user can catch bad gram guesses before saving. Confirmed proposals
+/// preserve their original portion assumptions in the saved meal.
 struct MealItemBreakdown: Codable, Equatable {
     var food: String
     var quantity: String?
@@ -425,6 +425,11 @@ final class ChatEngine {
 
         switch proposal.kind {
         case .meal(let meal):
+            guard !meal.description.trimmed.isEmpty,
+                  NellMealRepeatDraft.validNutrition(calories: meal.calories, grams: [meal.proteinGrams, meal.carbsGrams, meal.fatGrams]) else {
+                errorMessage = "This meal draft contains invalid nutrition values. Please enter or estimate it again."
+                return
+            }
             let record = Meal(rawText: meal.description)
             record.calories = meal.calories
             record.proteinGrams = meal.proteinGrams
@@ -432,8 +437,18 @@ final class ChatEngine {
             record.fatGrams = meal.fatGrams
             record.confidence = Self.confidenceValue(meal.confidence)
             record.uncertaintyNote = "Estimated by the assistant from: \"\(meal.description)\""
-            repo.addMeal(record)
-            refreshesDailyRollup = true
+            if let items = meal.items, !items.isEmpty,
+               let data = try? JSONEncoder().encode(items) {
+                record.itemBreakdownJSON = String(decoding: data, as: UTF8.self)
+            }
+            do {
+                try repo.addMealChecked(record)
+                errorMessage = nil
+                refreshesDailyRollup = true
+            } catch {
+                errorMessage = "Could not save this meal. Your proposal is still available to retry."
+                return
+            }
 
         case .workout(let workout):
             let session = WorkoutSession(
