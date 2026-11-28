@@ -604,6 +604,10 @@ final class ChatEngine {
     pregnancy, menopause, or energy requirements from these fields. Do not provide \
     fertility or contraception predictions. Cycle records are not exposed by tools.
 
+    Meal totals cover recorded values only. The calorieRecordsCount field indicates \
+    how many logged meals have calorie values; do not infer unlogged intake, \
+    calorie deficits, or goal adherence from incomplete records.
+
     To answer questions about how the user has been doing, call get_recent_summaries. Use \
     get_workout_plans when they ask about an existing saved plan. Keep replies concise; a \
     sentence or two around a proposal card is enough.

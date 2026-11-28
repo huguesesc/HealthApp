@@ -9,6 +9,7 @@ struct MealEntryView: View {
     @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
 
     @State private var text: String
+    @State private var timestamp: Date
     @State private var calories = ""
     @State private var protein = ""
     @State private var carbs = ""
@@ -37,8 +38,17 @@ struct MealEntryView: View {
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
     private var hasKey: Bool { APIKeyStore.read()?.isEmpty == false }
 
-    init(initialText: String = "") {
-        _text = State(initialValue: initialText)
+    init(initialText: String = "", initialDate: Date = .now, repeating: NellMealRepeatDraft? = nil) {
+        _text = State(initialValue: repeating?.description ?? initialText)
+        _timestamp = State(initialValue: min(initialDate, .now))
+        if let repeating {
+            _calories = State(initialValue: repeating.calories)
+            _protein = State(initialValue: repeating.protein)
+            _carbs = State(initialValue: repeating.carbs)
+            _fat = State(initialValue: repeating.fat)
+            _estimateNote = State(initialValue: "Copied from a previous meal; review portions and values before saving.")
+            _estimatedDescription = State(initialValue: repeating.description.trimmed)
+        }
     }
 
     var body: some View {
@@ -54,6 +64,10 @@ struct MealEntryView: View {
 
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    DatePicker("Meal date and time", selection: $timestamp, in: ...Date.now,
+                               displayedComponents: [.date, .hourAndMinute])
+                        .accessibilityIdentifier("meal.date")
+                    Divider()
                     NellTextField(
                         title: "What did you have?",
                         text: $text,
@@ -240,8 +254,13 @@ struct MealEntryView: View {
                     estimateError = "Your draft changed during estimation. No values were overwritten."
                     return
                 }
-                let values = [String(estimate.calories), String(estimate.proteinGrams),
-                              String(estimate.carbsGrams), String(estimate.fatGrams)]
+                guard NellMealRepeatDraft.validNutrition(calories: estimate.calories,
+                       grams: [estimate.proteinGrams, estimate.carbsGrams, estimate.fatGrams]) else {
+                    estimateError = "The estimate returned invalid nutrition values."
+                    return
+                }
+                let values = [String(estimate.calories), NellMealRepeatDraft.gramText(estimate.proteinGrams),
+                              NellMealRepeatDraft.gramText(estimate.carbsGrams), NellMealRepeatDraft.gramText(estimate.fatGrams)]
                 _ = try NellMealDraftNumbers(calories: values[0], protein: values[1], carbs: values[2], fat: values[3])
                 calories = values[0]
                 protein = values[1]
@@ -262,7 +281,11 @@ struct MealEntryView: View {
         guard !description.isEmpty, !isEstimating, !estimateNeedsReview,
               case .success(let parsed) = numbers else { return }
 
-        let meal = Meal(rawText: description)
+        guard timestamp <= Date.now else {
+            saveError = "The meal date cannot be in the future."
+            return
+        }
+        let meal = Meal(timestamp: timestamp, rawText: description)
         meal.calories = parsed.calories
         meal.proteinGrams = parsed.protein
         meal.carbsGrams = parsed.carbs
@@ -279,6 +302,7 @@ struct MealEntryView: View {
 
         savedMessage = "\(description) was saved on this device."
         text = ""
+        if Calendar.current.isDateInToday(timestamp) { timestamp = .now }
         calories = ""
         protein = ""
         carbs = ""
