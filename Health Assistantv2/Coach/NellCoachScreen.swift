@@ -18,19 +18,15 @@ struct NellCoachScreen: View {
     private var coachHeader: some View {
         HStack(spacing: Theme.Spacing.md) {
             NellMascotView(pose: .thoughtful)
-                .frame(width: 68, height: 68)
+                .frame(width: 54, height: 54)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                HStack(spacing: Theme.Spacing.xs) {
-                    NellAssetImage(asset: .coachMark)
-                        .frame(width: 28, height: 28)
+                Text("Nell")
+                    .font(Theme.FontToken.navigationTitle)
+                    .foregroundStyle(NellPalette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
-                    Text("Nell")
-                        .font(Theme.FontToken.navigationTitle)
-                        .foregroundStyle(NellPalette.textPrimary)
-                }
-
-                Text("Guidance grounded in your confirmed profile and logs.")
+                Text("Your health and training companion.")
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textSecondary)
                     .lineLimit(2)

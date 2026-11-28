@@ -7,6 +7,7 @@ struct NellTrainHomeView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var workoutHistory: [WorkoutSession]
     @Query(sort: \MovementFeedbackEntry.createdAt, order: .reverse) private var feedback: [MovementFeedbackEntry]
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingPlanManager = false
 
     var body: some View {
@@ -38,9 +39,10 @@ struct NellTrainHomeView: View {
                 )
             }
 
+            catalogueShortcut
             planSection
-            trainingTools
             recentProgress
+            trainingTools
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -93,7 +95,7 @@ struct NellTrainHomeView: View {
 
                     Label("Continue Workout", systemImage: "play.fill")
                         .font(Theme.FontToken.button)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(NellPalette.onPrimary)
                         .frame(maxWidth: .infinity)
                         .frame(height: NellLayout.primaryButtonHeight)
                         .background(
@@ -213,6 +215,18 @@ struct NellTrainHomeView: View {
         }
     }
 
+    private var catalogueShortcut: some View {
+        NellCard(padding: 0) {
+            toolLink(
+                "Exercise catalogue",
+                detail: "Browse movements and instructions.",
+                symbol: "books.vertical.fill",
+                tint: NellPalette.primary
+            ) { ExerciseCatalogView() }
+            .accessibilityIdentifier("train.catalogue")
+        }
+    }
+
     private var trainingTools: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Training Tools")
@@ -231,13 +245,7 @@ struct NellTrainHomeView: View {
                         symbol: "clock.arrow.circlepath",
                         tint: NellPalette.primary
                     ) { WorkoutLogView() }
-                    Divider().padding(.leading, 56)
-                    toolLink(
-                        "Exercise catalogue",
-                        detail: "Search movements, equipment and written guidance.",
-                        symbol: "books.vertical.fill",
-                        tint: NellPalette.primary
-                    ) { ExerciseCatalogView() }
+
                     Divider().padding(.leading, 56)
                     toolLink(
                         "Movement feedback",
@@ -256,7 +264,9 @@ struct NellTrainHomeView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Recent Progress")
             LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())],
+                columns: dynamicTypeSize.isAccessibilitySize
+                    ? [GridItem(.flexible())]
+                    : [GridItem(.flexible()), GridItem(.flexible())],
                 spacing: Theme.Spacing.sm
             ) {
                 NellMetricTile(

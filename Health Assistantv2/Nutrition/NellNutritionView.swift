@@ -45,7 +45,7 @@ struct NellNutritionView: View {
                     .labelStyle(.iconOnly)
                     .frame(width: NellLayout.minimumTouchTarget, height: NellLayout.minimumTouchTarget)
                     .background(NellPalette.primary, in: Circle())
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(NellPalette.onPrimary)
             }
             .accessibilityLabel("Log a meal")
         }
@@ -70,7 +70,7 @@ struct NellNutritionView: View {
             )
 
             LazyVGrid(columns: columns, spacing: Theme.Spacing.sm) {
-                metricTile("Calories", metric: calories, unit: "kcal", symbol: "flame", tint: NellPalette.amber)
+                metricTile("Calories", metric: calories, unit: "kcal", symbol: "flame", tint: NellPalette.amberInk)
                 metricTile("Protein", metric: protein, unit: "g", symbol: "circle.hexagongrid", tint: NellPalette.nutrition)
                 metricTile("Carbs", metric: carbs, unit: "g", symbol: "leaf", tint: NellPalette.primary)
                 metricTile("Fat", metric: fat, unit: "g", symbol: "drop", tint: NellPalette.warning)

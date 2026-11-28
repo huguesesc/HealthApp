@@ -99,6 +99,7 @@ struct NellSectionHeader: View {
                 Text(title)
                     .font(Theme.FontToken.sectionTitle)
                     .foregroundStyle(NellPalette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 if let subtitle {
                     Text(subtitle)
@@ -119,6 +120,7 @@ struct NellSectionHeader: View {
 }
 
 struct NellMetricTile: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let value: String
     var detail: String?
@@ -135,20 +137,20 @@ struct NellMetricTile: View {
                 Text(title)
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textSecondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Text(value)
                 .font(Theme.FontToken.metric)
                 .foregroundStyle(NellPalette.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.65)
 
             if let detail {
                 Text(detail)
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textTertiary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(Theme.Spacing.md)

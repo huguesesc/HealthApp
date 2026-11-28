@@ -159,7 +159,7 @@ struct NellWorkoutPlanDetailView: View {
                                 HStack(spacing: Theme.Spacing.sm) {
                                     Text("\(index + 1)")
                                         .font(Theme.FontToken.caption.monospacedDigit())
-                                        .foregroundStyle(Color.white)
+                                        .foregroundStyle(NellPalette.onPrimary)
                                         .frame(width: 24, height: 24)
                                         .background(NellPalette.primary, in: Circle())
                                     WorkoutMotionRow(

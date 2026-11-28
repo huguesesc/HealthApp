@@ -28,7 +28,7 @@ struct NellAppShellView: View {
             switch sheet {
             case .log:
                 NellLogSheetView()
-                    .presentationDetents([.medium, .large])
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
                     .presentationBackground(NellPalette.groupedBackground)
             }
@@ -126,12 +126,20 @@ private struct NellTabBar: View {
         } label: {
             VStack(spacing: Theme.Spacing.xxs) {
                 Image(systemName: selection == section ? section.selectedSymbol : section.symbol)
-                    .font(.system(size: Theme.Size.tabIcon, weight: .medium))
-                    .frame(height: 26)
+                    .font(.system(size: Theme.Size.tabIcon, weight: selection == section ? .semibold : .medium))
+                    .frame(width: 44, height: 30)
+                    .background {
+                        if selection == section {
+                            Capsule().fill(NellPalette.primary.opacity(0.13))
+                        }
+                    }
+                    .accessibilityHidden(true)
 
                 Text(section.rawValue)
-                    .font(Theme.FontToken.tabLabel)
+                    .font(Theme.FontToken.tabLabel.weight(selection == section ? .semibold : .medium))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
             .foregroundStyle(selection == section ? NellPalette.primary : NellPalette.textTertiary)
             .frame(maxWidth: .infinity)
@@ -140,6 +148,7 @@ private struct NellTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(section.rawValue)
+        .accessibilityAddTraits(selection == section ? .isSelected : [])
         .accessibilityIdentifier("shell.tab.\(section.rawValue.lowercased())")
     }
 
@@ -173,7 +182,9 @@ private struct NellTabBar: View {
                 .offset(y: Theme.Size.coachTabVerticalOffset)
 
                 Text(NellAppSection.coach.rawValue)
-                    .font(Theme.FontToken.tabLabel)
+                    .font(Theme.FontToken.tabLabel.weight(selection == .coach ? .semibold : .medium))
+                    .lineLimit(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .foregroundStyle(selection == .coach ? NellPalette.primary : NellPalette.textTertiary)
                     .offset(y: Theme.Size.coachTabVerticalOffset)
             }
@@ -182,6 +193,7 @@ private struct NellTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Nell")
+        .accessibilityAddTraits(selection == .coach ? .isSelected : [])
         .accessibilityHint("Open your Nell conversation")
         .accessibilityIdentifier("shell.tab.nell")
     }
