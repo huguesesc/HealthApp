@@ -276,7 +276,7 @@ final class ActiveWorkoutStep {
             for index in 1...completedSets where !existingOrdinals.contains(index) {
                 records.append(NellRecordedWorkoutSet(
                     ordinal: index, reps: actualReps ?? plannedReps,
-                    weight: actualWeightKilograms ?? plannedWeightKilograms,
+                    weight: (actualWeightKilograms ?? plannedWeightKilograms).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil },
                     individuallyRecorded: false
                 ))
             }

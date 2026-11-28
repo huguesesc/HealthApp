@@ -38,6 +38,14 @@ struct ExerciseCatalogDetailView: View {
 
             requirements
 
+            NavigationLink {
+                NellExerciseHistoryView(title: definition.displayName, exerciseID: definition.id.rawValue)
+            } label: {
+                Label("Your performance history", systemImage: "chart.line.uptrend.xyaxis")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("exercise.performance")
+
             if let guidance = definition.guidance, !guidance.isEmpty {
                 NellSectionHeader(title: "Additional guidance")
                 NellCard {
