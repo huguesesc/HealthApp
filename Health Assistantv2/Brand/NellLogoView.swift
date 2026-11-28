@@ -153,6 +153,7 @@ struct NellSettingsLogoButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Profile and settings")
+        .accessibilityIdentifier("settings.logo")
         .accessibilityHint("Open your Nell profile and app settings")
     }
 }
