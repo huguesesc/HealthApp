@@ -9,7 +9,7 @@ struct PersistenceController {
 
     let container: ModelContainer
 
-    private static let schema = Schema(versionedSchema: HealthAppSchemaV2.self)
+    private static let schema = Schema(versionedSchema: HealthAppSchemaV3.self)
 
     init(inMemory: Bool = false) {
         let config = ModelConfiguration(
@@ -39,12 +39,12 @@ struct PersistenceController {
     }
 }
 
-/// The original app store used SwiftData's implicit 1.0.0 schema. Version 2 is
-/// deliberately additive: its only changes are optional scalar properties, so
-/// SwiftData can perform an inferred lightweight migration without rewriting
-/// historical values.
-enum HealthAppSchemaV2: VersionedSchema {
-    static let versionIdentifier = Schema.Version(2, 0, 0)
+/// Version 3 is additive: optional profile fields and an independent cycle-day
+/// entity. Existing data is not rewritten, and existing profiles have no
+/// demographic values, cycle opt-in or nutrition targets until explicitly set.
+/// The committed prior-store migration tests remain a required release gate.
+enum HealthAppSchemaV3: VersionedSchema {
+    static let versionIdentifier = Schema.Version(3, 0, 0)
 
     static var models: [any PersistentModel.Type] {
         [
@@ -66,6 +66,7 @@ enum HealthAppSchemaV2: VersionedSchema {
             ActiveWorkoutSession.self,
             ActiveWorkoutStep.self,
             MovementFeedbackEntry.self,
+            NellCycleDay.self,
         ]
     }
 }

@@ -251,6 +251,15 @@ final class HealthProfile {
     var primaryGoalRaw: String
     var goalDetail: String?
     var experienceLevelRaw: String
+    // Optional, user-confirmed personal context. Never inferred from a name.
+    var sexForHealthRaw: String?
+    var birthYear: Int?
+    var sharePersonalHealthContext: Bool?
+    var cycleTrackingEnabled: Bool?
+    var nutritionCalorieTarget: Int?
+    var nutritionProteinTarget: Double?
+    var nutritionCarbTarget: Double?
+    var nutritionFatTarget: Double?
     var preferredActivitiesText: String?
     var weeklyTrainingDays: Int?
     var preferredSessionMinutes: Int?
