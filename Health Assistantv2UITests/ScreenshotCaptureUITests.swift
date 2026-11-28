@@ -1,9 +1,7 @@
 import XCTest
 
-/// Captures deterministic simulator screenshots of representative app states
-/// for the visual-quality pass. Runs only against the DEBUG demo store
-/// (launch argument `-nell-screenshot-demo`); it never touches a real user
-/// store and never contacts an AI service.
+/// The DEBUG demo store makes these captures deterministic and local-only.
+/// Every capture is guarded by a specific destination assertion.
 final class ScreenshotCaptureUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -19,6 +17,10 @@ final class ScreenshotCaptureUITests: XCTestCase {
         return app
     }
 
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
     private func capture(_ name: String) {
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -27,70 +29,72 @@ final class ScreenshotCaptureUITests: XCTestCase {
         add(attachment)
     }
 
+    private func tapVisible(_ target: XCUIElement, in app: XCUIApplication, scroll: Bool = false) {
+        if scroll {
+            for _ in 0..<6 {
+                if target.exists && target.isHittable { break }
+                let content = app.scrollViews.firstMatch
+                XCTAssertTrue(content.exists, "Expected a scrollable destination")
+                content.swipeUp()
+            }
+        }
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "Missing element: \(target)")
+        XCTAssertTrue(target.isHittable, "Element not visible: \(target)")
+        target.tap()
+    }
+
     private func selectTab(_ app: XCUIApplication, identifier: String) {
-        let tab = app.descendants(matching: .any)[identifier]
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "missing tab \(identifier)")
-        tab.tap()
-        sleep(1)
+        tapVisible(element(app, identifier), in: app)
     }
 
     func testCaptureRepresentativeStatesInDemoData() throws {
         let app = launchApp()
 
-        // Today (populated demo day).
-        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 10)
-        sleep(1)
+        XCTAssertTrue(element(app, "today.resume").waitForExistence(timeout: 10))
         capture("01-today-populated")
 
-        // Nell conversation with the deterministic demo transcript.
         selectTab(app, identifier: "shell.tab.nell")
-        sleep(1)
+        let composer = element(app, "coach.composer")
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        XCTAssertTrue(composer.isHittable)
         capture("02-nell-conversation")
 
-        // Nutrition.
         selectTab(app, identifier: "shell.tab.nutrition")
-        sleep(1)
+        XCTAssertTrue(app.staticTexts["Today's Summary"].waitForExistence(timeout: 10))
         capture("03-nutrition")
 
-        // Train home.
         selectTab(app, identifier: "shell.tab.train")
-        sleep(1)
+        let catalogueLink = element(app, "train.catalogue")
+        XCTAssertTrue(catalogueLink.waitForExistence(timeout: 10))
         capture("04-train-home")
 
-        // Exercise catalogue via its tool link.
-        let catalogueLink = app.staticTexts["Exercise catalogue"]
-        if catalogueLink.waitForExistence(timeout: 5) {
-            catalogueLink.tap()
-            sleep(2)
-            capture("05-exercise-catalogue")
+        tapVisible(catalogueLink, in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Exercise Catalogue"].waitForExistence(timeout: 10))
+        capture("05-exercise-catalogue")
+        let exercise = element(app, "catalogue.exercise.barbell.deadlift")
 
-            // First catalogue row's detail screen.
-            let firstRow = app.buttons.firstMatch
-            if firstRow.exists {
-                firstRow.tap()
-                sleep(2)
-                capture("06-exercise-detail")
-                app.navigationBars.buttons.firstMatch.tap()
-            }
-            app.navigationBars.buttons.firstMatch.tap()
-            sleep(1)
-        }
+        tapVisible(exercise, in: app, scroll: true)
+        XCTAssertTrue(element(app, "catalogue.detail.title").waitForExistence(timeout: 10))
+        capture("06-exercise-detail")
 
-        // Active workout mid-execution from Today's resume card.
-        selectTab(app, identifier: "shell.tab.today")
-        let resumeTitle = app.staticTexts["Full-body reset"]
-        if resumeTitle.waitForExistence(timeout: 5) {
-            resumeTitle.tap()
-            sleep(2)
-            capture("07-active-workout")
-        }
+        // Relaunch between independent navigation paths rather than guess at
+        // a back button or accidentally tap a tab through the scroll content.
+        app.terminate()
+        app.launch()
+        tapVisible(element(app, "today.resume"), in: app)
+        XCTAssertTrue(element(app, "active.progress").waitForExistence(timeout: 10))
+        capture("07-active-workout")
 
-        // Settings via the logo profile button.
-        let settingsButton = app.buttons["Profile and settings"]
-        if settingsButton.waitForExistence(timeout: 5) {
-            settingsButton.tap()
-            sleep(1)
-            capture("08-settings")
-        }
+        app.terminate()
+        app.launch()
+        tapVisible(element(app, "settings.logo"), in: app)
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        capture("08-settings")
+
+        app.terminate()
+        app.launch()
+        selectTab(app, identifier: "shell.tab.log")
+        XCTAssertTrue(app.staticTexts["What would you like to log?"].waitForExistence(timeout: 10))
+        capture("09-log")
     }
 }

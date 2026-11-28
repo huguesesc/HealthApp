@@ -130,6 +130,8 @@ struct ActiveWorkoutView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var session: ActiveWorkoutSession
+    // Optional presentation supplied by Nell; legacy launch paths keep working.
+    var movementGuide: AnyView? = nil
 
     @State private var showingFinish = false
     @State private var showingAbandonConfirmation = false
@@ -155,6 +157,10 @@ struct ActiveWorkoutView: View {
                         }
 
                         if let step = session.currentStep {
+                            if let movementGuide {
+                                movementGuide
+                            }
+
                             ActiveWorkoutStepCard(
                                 session: session,
                                 step: step,
@@ -182,7 +188,7 @@ struct ActiveWorkoutView: View {
                 .padding()
                 .padding(.bottom, 24)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(NellPalette.background)
         }
         .navigationTitle(session.titleSnapshot)
         .navigationBarTitleDisplayMode(.inline)
@@ -253,19 +259,21 @@ struct ActiveWorkoutView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.moss)
                     Text(activeClockLabel(session.elapsedSeconds(at: now)))
-                        .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(Theme.FontToken.metric)
+                        .foregroundStyle(NellPalette.textPrimary)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Elapsed \(activeClockLabel(session.elapsedSeconds(at: now))), \(session.status.displayName.lowercased())")
                 Spacer()
                 Text(stepProgressText)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
 
             ProgressView(value: session.progressFraction)
                 .tint(Theme.evergreen)
                 .accessibilityLabel("Workout progress")
+                .accessibilityIdentifier("active.progress")
                 .accessibilityValue("\(Int(session.progressFraction * 100)) percent, \(stepProgressText)")
 
             HStack(spacing: 12) {

@@ -8,6 +8,9 @@ enum Theme {
         static let brandPrimary = dynamic(light: 0x2E5C47, dark: 0x8FB39B)
         static let brandPrimaryPressed = dynamic(light: 0x1F3A2E, dark: 0x6A8F72)
         static let brandSecondary = dynamic(light: 0xE6C07A, dark: 0xE6C07A)
+        static let onBrandPrimary = dynamic(light: 0xFFFFFF, dark: 0x0E1511)
+        static let onDestructive = dynamic(light: 0xFFFFFF, dark: 0x0E1511)
+        static let amberInk = dynamic(light: 0x886020, dark: 0xE6C07A)
         static let nutrition = dynamic(light: 0x557F60, dark: 0x8EAE82)
         static let training = dynamic(light: 0xA9552C, dark: 0xD98A58)
         static let sleep = dynamic(light: 0x5D5A8E, dark: 0x9A95C6)
@@ -20,7 +23,7 @@ enum Theme {
         static let border = dynamic(light: 0xD8D2C7, dark: 0x314238)
         static let textPrimary = dynamic(light: 0x16231C, dark: 0xF7F3EC)
         static let textSecondary = dynamic(light: 0x4F5C55, dark: 0xC7D0CA)
-        static let textTertiary = dynamic(light: 0x7B857F, dark: 0x8F9B94)
+        static let textTertiary = dynamic(light: 0x626F66, dark: 0xA2ADA6)
 
         private static func dynamic(light: UInt32, dark: UInt32) -> Color {
             Color(uiColor: UIColor { traits in
@@ -30,17 +33,17 @@ enum Theme {
     }
 
     enum FontToken {
-        static let largeScreenTitle = Font.system(size: 34, weight: .bold)
-        static let navigationTitle = Font.system(size: 28, weight: .semibold)
-        static let sectionTitle = Font.system(size: 22, weight: .semibold)
-        static let cardTitle = Font.system(size: 17, weight: .semibold)
-        static let body = Font.system(size: 17, weight: .regular)
-        static let secondaryBody = Font.system(size: 15, weight: .regular)
-        static let caption = Font.system(size: 12, weight: .medium)
-        static let metric = Font.system(size: 32, weight: .semibold, design: .rounded).monospacedDigit()
-        static let button = Font.system(size: 17, weight: .semibold)
-        static let tabLabel = Font.system(size: 10, weight: .medium)
-        static let coachResponse = Font.system(size: 17, weight: .regular)
+        static let largeScreenTitle = Font.largeTitle.weight(.bold)
+        static let navigationTitle = Font.title.weight(.semibold)
+        static let sectionTitle = Font.title2.weight(.semibold)
+        static let cardTitle = Font.headline
+        static let body = Font.body
+        static let secondaryBody = Font.subheadline
+        static let caption = Font.caption.weight(.medium)
+        static let metric = Font.system(.largeTitle, design: .rounded).weight(.semibold).monospacedDigit()
+        static let button = Font.headline
+        static let tabLabel = Font.caption2.weight(.medium)
+        static let coachResponse = Font.body
     }
 
     enum Spacing {

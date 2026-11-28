@@ -195,6 +195,7 @@ struct ExerciseCatalogView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("catalogue.exercise.\(exercise.id.rawValue)")
                     }
                 }
             }

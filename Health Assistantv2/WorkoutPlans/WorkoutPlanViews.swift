@@ -27,7 +27,7 @@ struct WorkoutPlansView: View {
             } header: {
                 Text("Saved plans")
             } footer: {
-                Text("Plans are editable and stored on this device. Starting and timing a workout comes in the next phase.")
+                Text("Plans are editable and stored on this device. Review and start a saved plan from Train.")
             }
 
             if !archivedPlans.isEmpty {

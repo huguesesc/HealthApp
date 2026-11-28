@@ -66,6 +66,7 @@ struct ExerciseCatalogDetailView: View {
                 HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text(definition.displayName)
+                            .accessibilityIdentifier("catalogue.detail.title")
                             .font(Theme.FontToken.navigationTitle)
                             .foregroundStyle(NellPalette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -117,7 +118,7 @@ struct ExerciseCatalogDetailView: View {
                         HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                             Text("\(index + 1)")
                                 .font(Theme.FontToken.caption.monospacedDigit())
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(NellPalette.onPrimary)
                                 .frame(width: 24, height: 24)
                                 .background(NellPalette.primary, in: Circle())
                                 .accessibilityHidden(true)

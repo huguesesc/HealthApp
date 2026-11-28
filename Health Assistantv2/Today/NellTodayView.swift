@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NellTodayView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @AppStorage("nell.profile.displayName") private var displayName = ""
 
@@ -25,13 +26,22 @@ struct NellTodayView: View {
                 resumeCard(session)
             }
 
-            dailyOverview
-            quickCheckIn
+            if checkInToday == nil {
+                quickCheckIn
+            }
 
-            NellCoachSuggestionCard(
-                title: "Nell's observation",
-                message: observationText
-            )
+            dailyOverview
+
+            if checkInToday != nil {
+                quickCheckIn
+            }
+
+            if resumableSession == nil, checkInToday != nil {
+                NellCoachSuggestionCard(
+                    title: "Nell's observation",
+                    message: observationText
+                )
+            }
 
             insightCard
         }
@@ -61,8 +71,10 @@ struct NellTodayView: View {
 
             Spacer(minLength: Theme.Spacing.xs)
 
-            NellMascotView(pose: .wave)
-                .frame(width: 92, height: 92)
+            if !dynamicTypeSize.isAccessibilitySize {
+                NellMascotView(pose: .wave)
+                    .frame(width: 80, height: 80)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -75,7 +87,9 @@ struct NellTodayView: View {
             )
 
             LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())],
+                columns: dynamicTypeSize.isAccessibilitySize
+                    ? [GridItem(.flexible())]
+                    : [GridItem(.flexible()), GridItem(.flexible())],
                 spacing: Theme.Spacing.sm
             ) {
                 NellMetricTile(
@@ -102,9 +116,11 @@ struct NellTodayView: View {
                 NellMetricTile(
                     title: "Meals",
                     value: "\(mealsToday.count)",
-                    detail: caloriesToday.map { "\($0) kcal logged" } ?? "No calorie total",
+                    detail: calorieMetric.total == nil
+                        ? "Calories not recorded"
+                        : "\(calorieMetric.formatted(unit: "kcal")) · \(calorieMetric.coverageLabel)",
                     systemImage: "fork.knife",
-                    tint: NellPalette.amber
+                    tint: NellPalette.amberInk
                 )
             }
         }
@@ -205,6 +221,8 @@ struct NellTodayView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("today.resume")
+        .accessibilityHint("Continue your saved workout")
     }
 
     private var greeting: String {
@@ -221,9 +239,9 @@ struct NellTodayView: View {
     }
 
     private var todayHeadline: String {
-        if resumableSession != nil { return "Your workout is ready to continue." }
-        if checkInToday == nil { return "A short check-in can help Nell understand today." }
-        return "Small, consistent actions are enough."
+        if resumableSession != nil { return "Your saved workout is ready." }
+        if checkInToday == nil { return "Make time for a short check-in." }
+        return "Your day at a glance."
     }
 
     private var mealsToday: [Meal] {
@@ -246,9 +264,8 @@ struct NellTodayView: View {
         activeSessions.first { $0.status == .inProgress || $0.status == .paused }
     }
 
-    private var caloriesToday: Int? {
-        let values = mealsToday.compactMap(\.calories)
-        return values.isEmpty ? nil : values.reduce(0, +)
+    private var calorieMetric: NellNutritionMetric {
+        NellNutritionMetric(mealsToday.map { $0.calories.map(Double.init) })
     }
 
     private var energyValue: String {

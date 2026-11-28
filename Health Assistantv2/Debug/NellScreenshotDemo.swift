@@ -53,19 +53,27 @@ enum NellScreenshotDemo {
             EquipmentItem(name: "Yoga mat", category: .yogaMat, location: home)
         )
 
-        // Today's meals.
-        context.insert(
-            Meal(
-                timestamp: calendar.date(byAdding: .hour, value: -3, to: now) ?? now,
-                rawText: "Overnight oats with blueberries"
-            )
+        // Use today's calendar boundary so these remain today's meals even
+        // when CI runs around midnight. One complete and one unknown estimate
+        // exercise the partial-coverage UI; the saved chat proposal agrees.
+        let startOfToday = calendar.startOfDay(for: now)
+        let oatsDate = max(startOfToday, now.addingTimeInterval(-3 * 3600))
+        let eggsDate = max(startOfToday, now.addingTimeInterval(-3600))
+        context.insert(Meal(timestamp: oatsDate, rawText: "Overnight oats with blueberries"))
+        let eggs = Meal(timestamp: eggsDate, rawText: "Two eggs and toast")
+        eggs.calories = 297
+        eggs.proteinGrams = 17.6
+        eggs.carbsGrams = 27.7
+        eggs.fatGrams = 11.5
+        eggs.uncertaintyNote = "Portions are approximate."
+        context.insert(eggs)
+        let yesterday = Meal(
+            timestamp: calendar.date(byAdding: .day, value: -1, to: now) ?? now,
+            rawText: "Chicken, rice and vegetables"
         )
-        context.insert(
-            Meal(
-                timestamp: calendar.date(byAdding: .hour, value: -1, to: now) ?? now,
-                rawText: "Two eggs and toast"
-            )
-        )
+        yesterday.calories = 520
+        yesterday.proteinGrams = 38
+        context.insert(yesterday)
 
         // Last night's sleep.
         context.insert(
@@ -166,7 +174,8 @@ enum NellScreenshotDemo {
             goalSnapshot: "Build strength",
             locationNameSnapshot: "Home",
             targetEffortSnapshot: 6,
-            currentStepIndex: 1
+            currentStepIndex: 1,
+            activeSegmentStartedAt: now.addingTimeInterval(-14 * 60)
         )
         context.insert(session)
         context.insert(
