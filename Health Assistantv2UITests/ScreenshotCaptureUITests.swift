@@ -7,12 +7,13 @@ final class ScreenshotCaptureUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launchApp() -> XCUIApplication {
+    private func launchApp(cycle: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-nell-screenshot-demo",
             "-nell.onboarding.completed", "YES",
         ]
+        if cycle { app.launchArguments.append("-nell-cycle-demo") }
         app.launch()
         return app
     }
@@ -51,6 +52,7 @@ final class ScreenshotCaptureUITests: XCTestCase {
         let app = launchApp()
 
         XCTAssertTrue(element(app, "today.resume").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "today.cycle").exists)
         capture("01-today-populated")
 
         selectTab(app, identifier: "shell.tab.nell")
@@ -96,5 +98,27 @@ final class ScreenshotCaptureUITests: XCTestCase {
         selectTab(app, identifier: "shell.tab.log")
         XCTAssertTrue(app.staticTexts["What would you like to log?"].waitForExistence(timeout: 10))
         capture("09-log")
+    }
+
+    func testCapturePersonalHealthAndNutrition() throws {
+        let app = launchApp(cycle: true)
+
+        tapVisible(element(app, "today.cycle"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Cycle"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your cycle"].waitForExistence(timeout: 10))
+        capture("10-cycle-tracking")
+
+        tapVisible(element(app, "cycle.record"), in: app, scroll: true)
+        XCTAssertTrue(element(app, "cycle.flow").waitForExistence(timeout: 10))
+        capture("11-cycle-day-editor")
+
+        app.terminate()
+        app.launch()
+        selectTab(app, identifier: "shell.tab.nutrition")
+        XCTAssertTrue(app.staticTexts["Today's Summary"].waitForExistence(timeout: 10))
+        capture("12-nutrition-targets")
+        tapVisible(element(app, "nutrition.week"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Nutrition trends"].waitForExistence(timeout: 10))
+        capture("13-nutrition-week")
     }
 }

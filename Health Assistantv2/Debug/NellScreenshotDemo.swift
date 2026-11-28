@@ -34,6 +34,23 @@ enum NellScreenshotDemo {
             experienceLevel: .beginner
         )
         profile.generalPreferences = "Prefers short morning sessions."
+        if ProcessInfo.processInfo.arguments.contains("-nell-cycle-demo") {
+            profile.sexForHealthRaw = NellSexForHealth.female.rawValue
+            profile.birthYear = 1998
+            profile.cycleTrackingEnabled = true
+            profile.nutritionCalorieTarget = 2200
+            profile.nutritionProteinTarget = 110
+            for (offset, flow) in [(5, NellCycleFlow.moderate), (4, .heavy), (3, .light), (2, .none)] {
+                if let date = calendar.date(byAdding: .day, value: -offset, to: now) {
+                    context.insert(NellCycleDay(
+                        dayKey: NellCycleDate.key(for: date),
+                        flow: flow,
+                        symptoms: offset == 4 ? [.cramps, .fatigue] : [],
+                        note: nil
+                    ))
+                }
+            }
+        }
         context.insert(profile)
 
         let home = WorkoutLocation(name: "Home", category: .home)
