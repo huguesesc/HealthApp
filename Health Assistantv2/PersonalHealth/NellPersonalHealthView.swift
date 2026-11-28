@@ -6,6 +6,8 @@ import SwiftUI
 struct NellPersonalHealthFields: View {
     @Binding var draft: NellPersonalHealthDraft
     var showCycleForEveryone = true
+    @State private var importingBirthday = false
+    @State private var birthdayMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: NellLayout.sectionSpacing) {
@@ -37,11 +39,30 @@ struct NellPersonalHealthFields: View {
 
                     Divider()
 
-                    NellTextField(title: "Birth year (optional)", text: $draft.birthYearText, prompt: "e.g. 1995")
-                        .keyboardType(.numberPad)
-                        .accessibilityIdentifier("profile.birthyear")
+                    if draft.birthdayText.trimmed.isEmpty {
+                        NellTextField(title: "Birth year (optional)", text: $draft.birthYearText, prompt: "e.g. 1995")
+                            .keyboardType(.numberPad)
+                            .accessibilityIdentifier("profile.birthyear")
+                    }
+                    NellTextField(title: "Exact birthday (optional)", text: $draft.birthdayText, prompt: "YYYY-MM-DD")
+                        .keyboardType(.numbersAndPunctuation)
+                        .accessibilityIdentifier("profile.birthday")
+
+                    Button(action: importBirthday) {
+                        Label(importingBirthday ? "Reading Apple Health…" : "Import birthday from Apple Health", systemImage: "heart.text.square")
+                    }
+                    .buttonStyle(.nellSecondary)
+                    .disabled(importingBirthday || !HealthKitService().isAvailable)
+                    Text("The exact date stays in your local profile. Review it before saving; it is never sent to Coach.")
+                        .font(Theme.FontToken.caption)
+                        .foregroundStyle(NellPalette.textSecondary)
+                    if let birthdayMessage {
+                        Text(birthdayMessage)
+                            .font(Theme.FontToken.caption)
+                            .foregroundStyle(NellPalette.textSecondary)
+                    }
                     if !draft.isValid {
-                        Text("Enter a year between 1900 and the current year, or leave blank.")
+                        Text("Use a valid year or YYYY-MM-DD date between 1900 and today, or leave blank.")
                             .font(Theme.FontToken.caption)
                             .foregroundStyle(NellPalette.destructive)
                     }
@@ -77,6 +98,30 @@ struct NellPersonalHealthFields: View {
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
                 }
+            }
+        }
+    }
+
+    private func importBirthday() {
+        guard !importingBirthday else { return }
+        let original = (draft.birthYearText, draft.birthdayText)
+        importingBirthday = true
+        birthdayMessage = nil
+        Task { @MainActor in
+            defer { importingBirthday = false }
+            do {
+                let components = try await HealthKitService().fetchBirthDateComponents()
+                guard draft.birthYearText == original.0, draft.birthdayText == original.1 else {
+                    birthdayMessage = "Your draft changed. No date was overwritten."
+                    return
+                }
+                if draft.applyImportedBirthday(components) {
+                    birthdayMessage = "Birthday copied into the draft. Review and save to keep it."
+                } else {
+                    birthdayMessage = "No valid birthday was available. You can enter it manually."
+                }
+            } catch {
+                birthdayMessage = "Birthday unavailable or permission not granted. Manual entry still works."
             }
         }
     }

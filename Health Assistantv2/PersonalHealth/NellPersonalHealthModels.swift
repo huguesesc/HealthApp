@@ -40,6 +40,7 @@ extension HealthProfile {
 struct NellPersonalHealthDraft: Equatable {
     var sex: NellSexForHealth = .unspecified
     var birthYearText = ""
+    var birthdayText = ""
     var shareWithCoach = false
     var cycleTracking = false
 
@@ -48,18 +49,43 @@ struct NellPersonalHealthDraft: Equatable {
     @MainActor init(profile: HealthProfile) {
         sex = profile.sexForHealth
         birthYearText = profile.birthYear.map(String.init) ?? ""
+        birthdayText = profile.birthDateKey ?? ""
         shareWithCoach = profile.sharePersonalHealthContext == true
         cycleTracking = profile.isCycleTrackingEnabled
     }
 
+    var validatedBirthday: String? {
+        let key = birthdayText.trimmed
+        guard key >= "1900-01-01", key <= NellCycleDate.key(for: .now),
+              NellCycleDate.date(for: key) != nil else { return nil }
+        return key
+    }
+
     var validatedBirthYear: Int? {
+        if !birthdayText.trimmed.isEmpty {
+            return validatedBirthday.flatMap { Int($0.prefix(4)) }
+        }
         let text = birthYearText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let year = Int(text), Self.approximateAge(birthYear: year) != nil else { return nil }
         return year
     }
 
     var isValid: Bool {
-        birthYearText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || validatedBirthYear != nil
+        if !birthdayText.trimmed.isEmpty { return validatedBirthday != nil }
+        return birthYearText.trimmed.isEmpty || validatedBirthYear != nil
+    }
+
+    /// Use the Gregorian components returned by HealthKit without converting
+    /// a birthday through a time zone. This only updates the editable draft.
+    mutating func applyImportedBirthday(_ components: DateComponents) -> Bool {
+        guard let year = components.year, let month = components.month,
+              let day = components.day else { return false }
+        let key = String(format: "%04d-%02d-%02d", year, month, day)
+        guard key >= "1900-01-01", key <= NellCycleDate.key(for: .now),
+              NellCycleDate.date(for: key) != nil else { return false }
+        birthdayText = key
+        birthYearText = String(year)
+        return true
     }
 
     static func approximateAge(birthYear: Int?, now: Date = .now) -> Int? {
@@ -77,7 +103,7 @@ enum NellPersonalHealthError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidBirthYear: "Enter a birth year between 1900 and the current year, or leave it blank."
+        case .invalidBirthYear: "Enter a valid birth year or birthday between 1900 and today, or leave it blank."
         case .cycleTrackingDisabled: "Enable cycle tracking before adding a record."
         case .invalidCycleDay: "Select a valid day no later than today."
         case .missingCycleRecord: "This record no longer exists."
@@ -168,10 +194,11 @@ extension HealthDataRepository {
         let existing = existingProfile()
         let profile = existing ?? HealthProfile()
         let old = (profile.sexForHealthRaw, profile.birthYear, profile.sharePersonalHealthContext,
-                   profile.cycleTrackingEnabled, profile.updatedAt)
+                   profile.cycleTrackingEnabled, profile.updatedAt, profile.birthDateKey)
         if existing == nil { context.insert(profile) }
         profile.sexForHealthRaw = draft.sex == .unspecified ? nil : draft.sex.rawValue
         profile.birthYear = draft.validatedBirthYear
+        profile.birthDateKey = draft.validatedBirthday
         profile.sharePersonalHealthContext = draft.shareWithCoach
         profile.cycleTrackingEnabled = draft.cycleTracking
         profile.updatedAt = .now
@@ -186,6 +213,7 @@ extension HealthDataRepository {
                 profile.sharePersonalHealthContext = old.2
                 profile.cycleTrackingEnabled = old.3
                 profile.updatedAt = old.4
+                profile.birthDateKey = old.5
             }
             throw error
         }

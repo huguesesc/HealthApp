@@ -19,7 +19,10 @@ struct ClaudeAIClient: AIClient {
     func parseMeal(text: String) async throws -> MealEstimate {
         let system = """
         You estimate nutrition from a short meal description. Always treat numbers as \
-        rough estimates. If portions are uncertain, say so. Respond ONLY with a JSON \
+        rough estimates. Respect stated weights, units and raw/cooked state. For unclear \
+        quantities, state the portion assumptions; never imply exact measured values. \
+        Include cooking oil, sauces and drinks only when stated or clearly label assumptions. \
+        If portions are uncertain, say so. Respond ONLY with a JSON \
         object: {"calories":int,"proteinGrams":number,"carbsGrams":number,\
         "fatGrams":number,"confidence":number(0..1),"uncertaintyNote":string|null}.
         """

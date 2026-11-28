@@ -71,10 +71,12 @@ struct MealEntryView: View {
                     NellTextField(
                         title: "What did you have?",
                         text: $text,
-                        prompt: "e.g. two eggs, toast and coffee",
+                        prompt: "e.g. 150 g cooked chicken, 200 g rice, 1 tsp oil",
                         axis: .vertical,
                         lineLimit: 2...6
                     )
+
+                    NellMealPortionGuide()
 
                     Button(action: estimateWithAI) {
                         if isEstimating {

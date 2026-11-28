@@ -577,7 +577,10 @@ final class ChatEngine {
 
     When the user describes food they ate, call propose_meal. Always fill the `items` \
     array with your per-food portion assumptions (grams and per-item macros) so the \
-    user can verify your guesses, plus estimated totals and a confidence level. When \
+    user can verify your guesses, plus estimated totals and a confidence level. Prefer \
+    explicitly stated weights and distinguish raw from cooked food, serving size, oil, \
+    sauces, and drinks. Ask a short portion clarification when ambiguity materially \
+    changes the estimate, or clearly label assumed amounts in the draft. When \
     they describe a workout they already completed, call propose_workout with structured \
     sets. These tools only DRAFT cards that the user must confirm — never claim something \
     is already saved or logged.

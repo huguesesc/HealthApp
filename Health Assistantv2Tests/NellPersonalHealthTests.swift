@@ -101,4 +101,26 @@ struct NellPersonalHealthTests {
         #expect(!text.contains("cramps"))
         #expect(!text.contains("cycleTracking"))
     }
+
+    @Test func exactBirthdayIsOptionalAndNeverExposedInSnapshot() throws {
+        let controller = PersistenceController(inMemory: true)
+        let repo = HealthDataRepository(context: controller.container.mainContext)
+        var draft = NellPersonalHealthDraft()
+        #expect(!draft.applyImportedBirthday(DateComponents(year: 1996, month: 2, day: 30)))
+        #expect(draft.applyImportedBirthday(DateComponents(year: 1996, month: 2, day: 29)))
+        #expect(draft.validatedBirthYear == 1996)
+        draft.shareWithCoach = true
+        try repo.savePersonalHealth(draft)
+        let profile = try #require(repo.existingProfile())
+        #expect(profile.birthDateKey == "1996-02-29")
+        #expect(profile.birthYear == 1996)
+        let payload = try JSONEncoder().encode(try #require(repo.healthProfileSnapshot()))
+        #expect(!String(decoding: payload, as: UTF8.self).contains("1996-02-29"))
+        draft.birthdayText = "9999-01-01"
+        #expect(!draft.isValid)
+        draft.birthdayText = ""
+        try repo.savePersonalHealth(draft)
+        #expect(profile.birthDateKey == nil)
+        #expect(profile.birthYear == 1996)
+    }
 }

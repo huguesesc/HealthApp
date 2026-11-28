@@ -254,6 +254,8 @@ final class HealthProfile {
     // Optional, user-confirmed personal context. Never inferred from a name.
     var sexForHealthRaw: String?
     var birthYear: Int?
+    /// Gregorian civil date; never included in an AI snapshot.
+    var birthDateKey: String?
     var sharePersonalHealthContext: Bool?
     var cycleTrackingEnabled: Bool?
     var nutritionCalorieTarget: Int?
