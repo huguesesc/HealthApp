@@ -20,6 +20,7 @@ struct NellWorkoutActivityProjection: Equatable {
             exercise: revealNames ? step.map { String($0.title.prefix(80)) } : nil,
             stepIndex: session.currentStepIndex + 1,
             stepCount: session.orderedSteps.count,
+            resolvedStepCount: session.orderedSteps.filter { $0.status == .completed || $0.status == .skipped }.count,
             setIndex: setIndex, setCount: setCount,
             paused: paused, elapsedAnchor: anchor,
             elapsedSeconds: anchor == nil ? session.elapsedSeconds(at: now) : 0,
@@ -113,6 +114,7 @@ struct NellWorkoutActivityBridge: ViewModifier {
 struct NellWorkoutActivitySettingsView: View {
     @AppStorage("nell.workout.liveActivity.enabled") private var enabled = false
     @AppStorage("nell.workout.liveActivity.revealNames") private var revealNames = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NellScreen {
@@ -140,7 +142,7 @@ struct NellWorkoutActivitySettingsView: View {
                 NellWorkoutActivityCard(state: .init(
                     title: revealNames ? "Full-body strength" : nil,
                     exercise: revealNames ? "Goblet squat" : nil,
-                    stepIndex: 3, stepCount: 6, setIndex: 2, setCount: 3,
+                    stepIndex: 3, stepCount: 6, resolvedStepCount: 2, setIndex: 2, setCount: 3,
                     paused: true, elapsedAnchor: nil, elapsedSeconds: 840,
                     restEnd: nil, pausedRestSeconds: 48
                 ))
@@ -155,5 +157,6 @@ struct NellWorkoutActivitySettingsView: View {
         }
         .navigationTitle("Live Activities")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 }

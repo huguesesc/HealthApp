@@ -6,6 +6,7 @@ struct NellAppShellView: View {
     @State private var presentedSheet: NellAppSheet?
     @State private var workoutLinkID: UUID?
     @State private var trainNavigationID = UUID()
+    @State private var workoutFocused = false
     /// Owned here so the conversation persists across tab switches for the
     /// whole session instead of resetting each time the Coach tab rebuilds.
     @State private var coachEngine: ChatEngine?
@@ -16,20 +17,31 @@ struct NellAppShellView: View {
                 .ignoresSafeArea()
 
             selectedContent
+                .environment(\.nellWorkoutFocus, $workoutFocused)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Color.clear.frame(height: Theme.Size.tabBarHeight + Theme.Spacing.sm)
+                    if !workoutFocused {
+                        Color.clear.frame(height: Theme.Size.tabBarHeight + Theme.Spacing.sm)
+                    }
                 }
 
-            NellTabBar(selection: $selection) {
-                presentedSheet = .log
+            if !workoutFocused {
+                NellTabBar(selection: $selection) {
+                    presentedSheet = .log
+                }
             }
         }
         .tint(NellPalette.primary)
         .onOpenURL { url in
             guard url.scheme?.lowercased() == "nell", url.host == "workout" else { return }
             presentedSheet = nil
-            workoutLinkID = HealthDataRepository(context: modelContext).resumableActiveWorkouts().first?.id
+            let sessions = HealthDataRepository(context: modelContext).resumableActiveWorkouts()
+            if let requested = NellWorkoutLink.sessionID(from: url) {
+                workoutLinkID = sessions.first(where: { $0.id == requested })?.id
+            } else {
+                workoutLinkID = sessions.first?.id
+            }
+            workoutFocused = false
             trainNavigationID = UUID()
             selection = .train
         }
@@ -70,6 +82,17 @@ struct NellAppShellView: View {
             }
             .id(trainNavigationID)
         }
+    }
+}
+
+private struct NellWorkoutFocusKey: EnvironmentKey {
+    static let defaultValue: Binding<Bool> = .constant(false)
+}
+
+extension EnvironmentValues {
+    var nellWorkoutFocus: Binding<Bool> {
+        get { self[NellWorkoutFocusKey.self] }
+        set { self[NellWorkoutFocusKey.self] = newValue }
     }
 }
 

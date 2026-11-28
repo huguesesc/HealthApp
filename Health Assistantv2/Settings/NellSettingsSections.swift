@@ -57,6 +57,7 @@ struct NellProfilePreferencesView: View {
                 } label: {
                     Label("About you", systemImage: "person.text.rectangle")
                 }
+                .accessibilityIdentifier("settings.personalHealth")
                 NavigationLink {
                     NellCycleView()
                 } label: {

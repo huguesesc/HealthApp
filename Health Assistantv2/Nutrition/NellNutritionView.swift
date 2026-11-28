@@ -62,6 +62,7 @@ struct NellNutritionView: View {
                     .foregroundStyle(NellPalette.onPrimary)
             }
             .accessibilityLabel("Log a meal")
+            .accessibilityIdentifier("nutrition.logMeal")
         }
     }
 

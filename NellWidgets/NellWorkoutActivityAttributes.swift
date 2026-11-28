@@ -9,6 +9,7 @@ struct NellWorkoutActivityAttributes: ActivityAttributes {
         let exercise: String?
         let stepIndex: Int
         let stepCount: Int
+        let resolvedStepCount: Int
         let setIndex: Int?
         let setCount: Int?
         let paused: Bool
@@ -23,4 +24,14 @@ struct NellWorkoutActivityAttributes: ActivityAttributes {
 
 enum NellWorkoutLink {
     static let url = URL(string: "nell://workout")!
+
+    static func url(for sessionID: UUID) -> URL {
+        URL(string: "nell://workout?session=\(sessionID.uuidString)") ?? url
+    }
+
+    static func sessionID(from url: URL) -> UUID? {
+        guard url.scheme?.lowercased() == "nell", url.host == "workout" else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .first(where: { $0.name == "session" })?.value.flatMap(UUID.init(uuidString:))
+    }
 }

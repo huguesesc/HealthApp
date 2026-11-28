@@ -45,6 +45,7 @@ struct SettingsView: View {
             } label: {
                 Label("Personalisation and profile", systemImage: "person.crop.circle")
             }
+            .accessibilityIdentifier("settings.profile")
 
             NavigationLink {
                 WorkoutLocationsView()

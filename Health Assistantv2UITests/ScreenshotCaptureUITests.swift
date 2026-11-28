@@ -121,4 +121,59 @@ final class ScreenshotCaptureUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Nutrition trends"].waitForExistence(timeout: 10))
         capture("13-nutrition-week")
     }
+
+    func testCaptureIntegratedTrainingAndProfile() throws {
+        let app = launchApp(cycle: true)
+
+        tapVisible(element(app, "today.resume"), in: app)
+        let previous = element(app, "active.previous.set")
+        XCTAssertTrue(previous.waitForExistence(timeout: 10))
+        capture("14-workout-previous-performance")
+        tapVisible(element(app, "active.exercise.history"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Exercise history"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Session history"].waitForExistence(timeout: 10))
+        capture("15-exercise-performance-chart")
+
+        app.terminate()
+        app.launch()
+        tapVisible(element(app, "today.resume"), in: app)
+        tapVisible(element(app, "active.music"), in: app)
+        XCTAssertTrue(app.navigationBars["Music"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "music.spotify.open").waitForExistence(timeout: 10))
+        capture("16-workout-music")
+
+        app.terminate()
+        app.launch()
+        tapVisible(element(app, "today.resume"), in: app)
+        tapVisible(element(app, "active.liveActivity"), in: app)
+        XCTAssertTrue(app.navigationBars["Live Activities"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "liveActivity.preview").waitForExistence(timeout: 10))
+        capture("17-live-activity-preview")
+
+        app.terminate()
+        app.launch()
+        tapVisible(element(app, "settings.logo"), in: app)
+        tapVisible(element(app, "settings.profile"), in: app)
+        tapVisible(element(app, "settings.personalHealth"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Personal health"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "profile.birthday").waitForExistence(timeout: 10))
+        capture("18-personal-health-birthday")
+
+        app.terminate()
+        app.launch()
+        selectTab(app, identifier: "shell.tab.nutrition")
+        tapVisible(element(app, "nutrition.logMeal"), in: app)
+        XCTAssertTrue(app.navigationBars["Meal"].waitForExistence(timeout: 10))
+        tapVisible(element(app, "meal.portion.guide"), in: app, scroll: true)
+        capture("19-meal-portion-guide")
+    }
+
+    func testCaptureRestTimer() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-nell-screenshot-demo", "-nell-rest-demo", "-nell.onboarding.completed", "YES"]
+        app.launch()
+        tapVisible(element(app, "today.resume"), in: app)
+        XCTAssertTrue(element(app, "active.rest").waitForExistence(timeout: 10))
+        capture("20-rest-countdown")
+    }
 }

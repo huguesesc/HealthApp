@@ -57,7 +57,7 @@ struct NellWorkoutLiveActivity: Widget {
         ActivityConfiguration(for: NellWorkoutActivityAttributes.self) { context in
             NellWorkoutActivityCard(state: context.state)
                 .activityBackgroundTint(Color(.systemBackground))
-                .widgetURL(NellWorkoutLink.url)
+                .widgetURL(NellWorkoutLink.url(for: context.attributes.sessionID))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -82,7 +82,7 @@ struct NellWorkoutLiveActivity: Widget {
             } minimal: {
                 Image(systemName: "dumbbell")
             }
-            .widgetURL(NellWorkoutLink.url)
+            .widgetURL(NellWorkoutLink.url(for: context.attributes.sessionID))
             .keylineTint(.green)
         }
     }

@@ -136,6 +136,7 @@ struct ActiveWorkoutView: View {
     @State private var showingFinish = false
     @State private var showingAbandonConfirmation = false
     @State private var showingMusic = false
+    @State private var showingLiveActivitySettings = false
     @State private var adjustmentStep: ActiveWorkoutStep?
     @State private var previousPerformance: NellExercisePerformanceSession?
     @State private var previousStepID: UUID?
@@ -217,7 +218,12 @@ struct ActiveWorkoutView: View {
         }
         .sheet(isPresented: $showingMusic) {
             NavigationStack { NellWorkoutMusicView() }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showingLiveActivitySettings) {
+            NavigationStack {
+                NellWorkoutActivitySettingsView()
+            }
         }
         .sheet(item: $adjustmentStep) { step in
             NavigationStack {
@@ -261,8 +267,8 @@ struct ActiveWorkoutView: View {
         if session.status == .inProgress || session.status == .paused {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
-                    NavigationLink {
-                        NellWorkoutActivitySettingsView()
+                    Button {
+                        showingLiveActivitySettings = true
                     } label: {
                         Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
                     }
@@ -317,6 +323,29 @@ struct ActiveWorkoutView: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+
+            if session.status == .inProgress || session.status == .paused {
+                HStack(spacing: Theme.Spacing.md) {
+                    Button {
+                        showingMusic = true
+                    } label: {
+                        Label("Music", systemImage: "music.note")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("active.music")
+                    Button {
+                        showingLiveActivitySettings = true
+                    } label: {
+                        Label("Lock Screen", systemImage: "lock.rectangle")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("active.liveActivity")
+                    Spacer(minLength: 0)
+                }
+                .font(Theme.FontToken.secondaryBody.weight(.medium))
+                .foregroundStyle(NellPalette.primary)
+                .buttonStyle(.plain)
+            }
         }
         .card()
     }
@@ -367,6 +396,7 @@ struct ActiveWorkoutView: View {
             .tint(NellPalette.amberInk)
             .accessibilityLabel("Rest countdown")
             .accessibilityValue(activeClockLabel(remaining))
+            .accessibilityIdentifier("active.rest")
 
             HStack {
                 Button("-15 sec") { repo.adjustRestTimer(for: session, by: -15, at: now) }
@@ -602,9 +632,9 @@ private struct ActiveWorkoutStepCard: View {
                 Label("Complete set", systemImage: "checkmark")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.evergreen)
+            .buttonStyle(.nellPrimary)
             .disabled(!isInteractive || step.completedSets >= step.plannedSetCount)
+            .accessibilityIdentifier("active.complete.set")
 
             if !step.recordedSets.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -637,6 +667,7 @@ private struct ActiveWorkoutStepCard: View {
                     Label("History", systemImage: "chart.line.uptrend.xyaxis")
                         .font(Theme.FontToken.caption)
                 }
+                .accessibilityIdentifier("active.exercise.history")
             }
             if let previous {
                 Text(previous.date, format: .dateTime.month(.abbreviated).day().year())
@@ -646,6 +677,7 @@ private struct ActiveWorkoutStepCard: View {
                     HStack {
                         Text(NellExercisePerformance.setLabel(reps: set.reps, weight: set.weight))
                             .font(Theme.FontToken.cardTitle)
+                            .accessibilityIdentifier("active.previous.set")
                         Spacer()
                         Button("Use values") {
                             if let reps = set.reps { step.actualReps = min(max(reps, 0), 200) }

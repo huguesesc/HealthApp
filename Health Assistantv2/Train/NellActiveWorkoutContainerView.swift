@@ -6,6 +6,7 @@ import SwiftUI
 struct NellActiveWorkoutContainerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.nellWorkoutFocus) private var workoutFocus
 
     @Bindable var session: ActiveWorkoutSession
 
@@ -48,6 +49,8 @@ struct NellActiveWorkoutContainerView: View {
         .background(NellPalette.background)
         .animation(reduceMotion ? nil : .easeInOut(duration: Theme.Motion.tabTransition), value: isComplete)
         .toolbar(.hidden, for: .tabBar)
+        .onAppear { workoutFocus.wrappedValue = true }
+        .onDisappear { workoutFocus.wrappedValue = false }
     }
 
     /// The illustration belongs inside the execution scroll, not in a second

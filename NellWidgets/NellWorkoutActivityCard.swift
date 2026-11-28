@@ -39,7 +39,7 @@ struct NellWorkoutActivityCard: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            ProgressView(value: Double(max(0, min(state.stepIndex - 1, state.stepCount))), total: Double(max(state.stepCount, 1)))
+            ProgressView(value: Double(max(0, min(state.resolvedStepCount, state.stepCount))), total: Double(max(state.stepCount, 1)))
                 .tint(scheme == .dark ? Color(red: 0.56, green: 0.70, blue: 0.61) : Color(red: 0.18, green: 0.36, blue: 0.28))
         }
         .padding(16)
