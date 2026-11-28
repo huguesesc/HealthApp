@@ -106,8 +106,10 @@ struct NellPersonalHealthTests {
         let controller = PersistenceController(inMemory: true)
         let repo = HealthDataRepository(context: controller.container.mainContext)
         var draft = NellPersonalHealthDraft()
-        #expect(!draft.applyImportedBirthday(DateComponents(year: 1996, month: 2, day: 30)))
-        #expect(draft.applyImportedBirthday(DateComponents(year: 1996, month: 2, day: 29)))
+        let invalid = draft.applyImportedBirthday(DateComponents(year: 1996, month: 2, day: 30))
+        #expect(!invalid)
+        let imported = draft.applyImportedBirthday(DateComponents(year: 1996, month: 2, day: 29))
+        #expect(imported)
         #expect(draft.validatedBirthYear == 1996)
         draft.shareWithCoach = true
         try repo.savePersonalHealth(draft)

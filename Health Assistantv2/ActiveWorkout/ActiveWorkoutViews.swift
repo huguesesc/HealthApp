@@ -135,6 +135,7 @@ struct ActiveWorkoutView: View {
 
     @State private var showingFinish = false
     @State private var showingAbandonConfirmation = false
+    @State private var showingMusic = false
     @State private var adjustmentStep: ActiveWorkoutStep?
     @State private var previousPerformance: NellExercisePerformanceSession?
     @State private var previousStepID: UUID?
@@ -214,6 +215,10 @@ struct ActiveWorkoutView: View {
                 ActiveWorkoutCompletionView(session: session)
             }
         }
+        .sheet(isPresented: $showingMusic) {
+            NavigationStack { NellWorkoutMusicView() }
+                .presentationDetents([.medium, .large])
+        }
         .sheet(item: $adjustmentStep) { step in
             NavigationStack {
                 MovementFeedbackEditorView(session: session, step: step)
@@ -256,6 +261,11 @@ struct ActiveWorkoutView: View {
         if session.status == .inProgress || session.status == .paused {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
+                    Button {
+                        showingMusic = true
+                    } label: {
+                        Label("Music controls", systemImage: "music.note")
+                    }
                     Button("End workout early", role: .destructive) {
                         showingAbandonConfirmation = true
                     }

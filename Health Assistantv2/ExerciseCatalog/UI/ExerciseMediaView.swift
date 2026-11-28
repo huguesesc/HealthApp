@@ -179,12 +179,12 @@ struct ExerciseMediaView: View {
             VStack(spacing: Theme.Spacing.sm) {
                 TabView {
                     ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                    image(for: page, pageNumber: index + 1, pageCount: pages.count)
-                        .padding(.bottom, Theme.Spacing.sm)
+                        image(for: page, pageNumber: index + 1, pageCount: pages.count)
+                            .padding(.bottom, Theme.Spacing.sm)
+                    }
                 }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .automatic))
-            .frame(maxWidth: .infinity)
+                .tabViewStyle(.page(indexDisplayMode: .automatic))
+                .frame(maxWidth: .infinity)
                 .frame(height: maximumHeight)
                 if presentation == .hero,
                    let frames = NellPosePlaybackFrames.sequence(pages: pages, loader: imageLoader) {

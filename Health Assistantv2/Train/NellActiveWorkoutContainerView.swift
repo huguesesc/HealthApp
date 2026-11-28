@@ -75,7 +75,7 @@ struct NellActiveWorkoutContainerView: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .task(id: step.id) {
             await resolveMediaDefinition(for: step)
         }
@@ -93,6 +93,15 @@ struct NellActiveWorkoutContainerView: View {
             Text(hasRealMedia(for: step) ? "Catalogue illustration" : "General movement illustration")
                 .font(Theme.FontToken.caption)
                 .foregroundStyle(NellPalette.textSecondary)
+            if resolvedMediaStepID == step.id, let definition = resolvedMediaDefinition {
+                NavigationLink {
+                    ExerciseCatalogDetailView(definition: definition, mediaResolver: mediaResolver)
+                } label: {
+                    Label("View movement", systemImage: "play.circle")
+                        .font(Theme.FontToken.caption.weight(.semibold))
+                }
+                .accessibilityIdentifier("active.movement.detail")
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
