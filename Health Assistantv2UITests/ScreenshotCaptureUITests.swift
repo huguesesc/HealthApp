@@ -69,9 +69,9 @@ final class ScreenshotCaptureUITests: XCTestCase {
         capture("04-train-home")
 
         tapVisible(catalogueLink, in: app, scroll: true)
-        let exercise = element(app, "catalogue.exercise.barbell.deadlift")
-        XCTAssertTrue(exercise.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Exercise Catalogue"].waitForExistence(timeout: 10))
         capture("05-exercise-catalogue")
+        let exercise = element(app, "catalogue.exercise.barbell.deadlift")
 
         tapVisible(exercise, in: app, scroll: true)
         XCTAssertTrue(element(app, "catalogue.detail.title").waitForExistence(timeout: 10))

@@ -64,7 +64,12 @@ struct ChatView: View {
                 .padding(.top, 8)
             }
             .background(NellPalette.background)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .task {
+                if !engine.items.isEmpty {
+                    await Task.yield()
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: engine.items.count) {
                 scrollToLatest(proxy)
