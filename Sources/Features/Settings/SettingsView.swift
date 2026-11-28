@@ -24,6 +24,11 @@ struct SettingsView: View {
         Form {
             profileSection
             experienceSection
+            NavigationLink {
+                NellWorkoutActivitySettingsView()
+            } label: {
+                Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
+            }
             coachConnectionSection
             appleHealthSection
             privacySection

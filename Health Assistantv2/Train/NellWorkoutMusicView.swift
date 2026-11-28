@@ -5,6 +5,9 @@ import SwiftUI
 /// set logging and persistence never depend on media playback.
 struct NellWorkoutMusicView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var spotifyError = false
+    @AppStorage("nell.music.spotifyPlaylist") private var spotifyPlaylist = ""
     @State private var authorization = MusicAuthorization.currentStatus
     @State private var requesting = false
 
@@ -37,6 +40,38 @@ struct NellWorkoutMusicView: View {
                             .buttonStyle(.nellPrimary)
                             .disabled(requesting)
                         }
+                    }
+                }
+            }
+            NellCard {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Label("Spotify", systemImage: "music.note.list")
+                        .font(Theme.FontToken.cardTitle)
+                    Text("Open Spotify or a saved playlist. Playback stays in Spotify; in-app remote controls require a connected Spotify developer integration.")
+                        .font(Theme.FontToken.secondaryBody)
+                        .foregroundStyle(NellPalette.textSecondary)
+                    NellTextField(title: "Playlist link (optional)", text: $spotifyPlaylist, prompt: "https://open.spotify.com/playlist/…")
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !spotifyPlaylist.trimmed.isEmpty && NellSpotifyLink.playlistURL(spotifyPlaylist) == nil {
+                        Text("Use a Spotify playlist link from open.spotify.com.")
+                            .font(Theme.FontToken.caption)
+                            .foregroundStyle(NellPalette.destructive)
+                    }
+                    Button {
+                        spotifyError = false
+                        let url = NellSpotifyLink.playlistURL(spotifyPlaylist) ?? URL(string: "https://open.spotify.com/")!
+                        openURL(url) { accepted in spotifyError = !accepted }
+                    } label: {
+                        Label(NellSpotifyLink.playlistURL(spotifyPlaylist) == nil ? "Open Spotify" : "Open playlist in Spotify", systemImage: "arrow.up.right")
+                    }
+                    .buttonStyle(.nellSecondary)
+                    .accessibilityIdentifier("music.spotify.open")
+                    if spotifyError {
+                        Text("Could not open Spotify. Check your connection.")
+                            .font(Theme.FontToken.caption)
+                            .foregroundStyle(NellPalette.textSecondary)
                     }
                 }
             }

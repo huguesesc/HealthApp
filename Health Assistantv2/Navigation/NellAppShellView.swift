@@ -4,6 +4,8 @@ struct NellAppShellView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var selection: NellAppSection = .today
     @State private var presentedSheet: NellAppSheet?
+    @State private var workoutLinkID: UUID?
+    @State private var trainNavigationID = UUID()
     /// Owned here so the conversation persists across tab switches for the
     /// whole session instead of resetting each time the Coach tab rebuilds.
     @State private var coachEngine: ChatEngine?
@@ -24,6 +26,13 @@ struct NellAppShellView: View {
             }
         }
         .tint(NellPalette.primary)
+        .onOpenURL { url in
+            guard url.scheme?.lowercased() == "nell", url.host == "workout" else { return }
+            presentedSheet = nil
+            workoutLinkID = HealthDataRepository(context: modelContext).resumableActiveWorkouts().first?.id
+            trainNavigationID = UUID()
+            selection = .train
+        }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case .log:
@@ -49,7 +58,17 @@ struct NellAppShellView: View {
         case .nutrition:
             NavigationStack { NellNutritionView() }
         case .train:
-            NavigationStack { NellTrainHomeView() }
+            NavigationStack {
+                NellTrainHomeView()
+                    .navigationDestination(item: $workoutLinkID) { id in
+                        if let session = HealthDataRepository(context: modelContext).resumableActiveWorkouts().first(where: { $0.id == id }) {
+                            NellActiveWorkoutContainerView(session: session)
+                        } else {
+                            ContentUnavailableView("Workout no longer active", systemImage: "dumbbell")
+                        }
+                    }
+            }
+            .id(trainNavigationID)
         }
     }
 }

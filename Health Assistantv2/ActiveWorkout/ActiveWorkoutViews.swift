@@ -261,6 +261,11 @@ struct ActiveWorkoutView: View {
         if session.status == .inProgress || session.status == .paused {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
+                    NavigationLink {
+                        NellWorkoutActivitySettingsView()
+                    } label: {
+                        Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
+                    }
                     Button {
                         showingMusic = true
                     } label: {

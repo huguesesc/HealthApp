@@ -41,6 +41,12 @@
 		18C7B1162FF3E65A00218ACA /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1152FF3E65A00218ACA /* SettingsView.swift */; };
 		18C7B1212FF3E65A00218ACA /* HealthKitImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1232FF3E65A00218ACA /* HealthKitImport.swift */; };
 		18C7B1222FF3E65A00218ACA /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1242FF3E65A00218ACA /* HealthKitService.swift */; };
+		E11A20261129000000000007 /* NellWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E11A20261129000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E11A2026112900000000000C /* NellWorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11A2026112900000000000B; };
+		E11A2026112900000000000D /* NellWorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11A2026112900000000000B; };
+		E11A2026112900000000000F /* NellWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11A2026112900000000000E; };
+		E11A20261129000000000014 /* NellWorkoutActivityCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11A20261129000000000013; };
+		E11A20261129000000000015 /* NellWorkoutActivityCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11A20261129000000000013; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,7 +64,20 @@
 			remoteGlobalIDString = 180AD7B12FF3E44200218ACA;
 			remoteInfo = "Health Assistantv2";
 		};
+		E11A20261129000000000008 = { isa = PBXContainerItemProxy; containerPortal = 180AD7AA2FF3E44200218ACA; proxyType = 1; remoteGlobalIDString = E11A20261129000000000001; remoteInfo = NellWidgets; };
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E11A20261129000000000006 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (E11A20261129000000000007, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		180AD7B22FF3E44200218ACA /* Health Assistantv2.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Health Assistantv2.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -98,6 +117,10 @@
 		18C7B1152FF3E65A00218ACA /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		18C7B1232FF3E65A00218ACA /* HealthKitImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitImport.swift; sourceTree = "<group>"; };
 		18C7B1242FF3E65A00218ACA /* HealthKitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitService.swift; sourceTree = "<group>"; };
+		E11A20261129000000000002 /* NellWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NellWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E11A2026112900000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellWorkoutActivityAttributes.swift; sourceTree = "<group>"; };
+		E11A20261129000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellWorkoutActivityCard.swift; sourceTree = "<group>"; };
+		E11A2026112900000000000E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellWidgets.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -153,6 +176,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E11A20261129000000000004 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -164,6 +188,7 @@
 				180AD7CF2FF3E44A00218ACA /* Health Assistantv2UITests */,
 				180AD7B32FF3E44200218ACA /* Products */,
 				180AD8762FF3E65A00218ACA /* Sources */,
+				E11A2026112900000000000A /* NellWidgets */,
 			);
 			sourceTree = "<group>";
 		};
@@ -173,6 +198,7 @@
 				180AD7B22FF3E44200218ACA /* Health Assistantv2.app */,
 				180AD7C22FF3E44A00218ACA /* Health Assistantv2Tests.xctest */,
 				180AD7CC2FF3E44A00218ACA /* Health Assistantv2UITests.xctest */,
+				E11A20261129000000000002 /* NellWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -354,6 +380,7 @@
 			path = Integrations;
 			sourceTree = "<group>";
 		};
+		E11A2026112900000000000A /* NellWidgets */ = {isa = PBXGroup; children = (E11A2026112900000000000B, E11A20261129000000000013, E11A2026112900000000000E, ); path = NellWidgets; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -364,10 +391,12 @@
 				180AD7AE2FF3E44200218ACA /* Sources */,
 				180AD7AF2FF3E44200218ACA /* Frameworks */,
 				180AD7B02FF3E44200218ACA /* Resources */,
+				E11A20261129000000000006 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E11A20261129000000000009,
 			);
 			fileSystemSynchronizedGroups = (
 				180AD7B42FF3E44200218ACA /* Health Assistantv2 */,
@@ -425,6 +454,17 @@
 			productReference = 180AD7CC2FF3E44A00218ACA /* Health Assistantv2UITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		E11A20261129000000000001 /* NellWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E11A20261129000000000010;
+			buildPhases = (E11A20261129000000000003, E11A20261129000000000004, E11A20261129000000000005, );
+			buildRules = ();
+			dependencies = ();
+			name = NellWidgets;
+			productName = NellWidgets;
+			productReference = E11A20261129000000000002;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -470,6 +510,7 @@
 				180AD7B12FF3E44200218ACA /* Health Assistantv2 */,
 				180AD7C12FF3E44A00218ACA /* Health Assistantv2Tests */,
 				180AD7CB2FF3E44A00218ACA /* Health Assistantv2UITests */,
+				E11A20261129000000000001 /* NellWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -496,6 +537,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E11A20261129000000000005 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -537,6 +579,8 @@
 				18C7B1162FF3E65A00218ACA /* SettingsView.swift in Sources */,
 				18C7B1212FF3E65A00218ACA /* HealthKitImport.swift in Sources */,
 				18C7B1222FF3E65A00218ACA /* HealthKitService.swift in Sources */,
+				E11A2026112900000000000C,
+				E11A20261129000000000014,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -554,6 +598,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E11A20261129000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (E11A2026112900000000000D, E11A20261129000000000015, E11A2026112900000000000F, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -567,6 +612,7 @@
 			target = 180AD7B12FF3E44200218ACA /* Health Assistantv2 */;
 			targetProxy = 180AD7CD2FF3E44A00218ACA /* PBXContainerItemProxy */;
 		};
+		E11A20261129000000000009 = {isa = PBXTargetDependency; target = E11A20261129000000000001; targetProxy = E11A20261129000000000008; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -703,6 +749,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, and heart summaries for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Nell lets you control the Music app while you work out, if you choose to connect it.";
+				INFOPLIST_FILE = NellWidgets/AppInfo.plist;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -736,6 +784,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, and heart summaries for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Nell lets you control the Music app while you work out, if you choose to connect it.";
+				INFOPLIST_FILE = NellWidgets/AppInfo.plist;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -823,6 +873,48 @@
 			};
 			name = Release;
 		};
+		E11A20261129000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = JSHV5HVJ6G;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NellWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nell;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.wannadevanapp.Health-Assistantv2.NellWidgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 1.0;
+			};
+			name = Debug;
+		};
+		E11A20261129000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = JSHV5HVJ6G;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NellWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nell;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.wannadevanapp.Health-Assistantv2.NellWidgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 1.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -862,6 +954,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		E11A20261129000000000010 = {isa = XCConfigurationList; buildConfigurations = (E11A20261129000000000011, E11A20261129000000000012, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = 180AD7AA2FF3E44200218ACA /* Project object */;
