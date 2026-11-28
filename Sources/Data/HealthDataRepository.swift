@@ -29,6 +29,22 @@ struct HealthDataRepository {
         persist()
     }
 
+    /// The manual logging form must not claim success until its write succeeds.
+    /// Clean up only the two newly inserted records on failure, rather than
+    /// rolling back unrelated edits in the shared context.
+    func addMealChecked(_ meal: Meal) throws {
+        let event = ActivityEvent(type: .mealLogged, detail: meal.rawText)
+        context.insert(meal)
+        context.insert(event)
+        do {
+            try context.save()
+        } catch {
+            context.delete(event)
+            context.delete(meal)
+            throw error
+        }
+    }
+
     func addWorkout(_ session: WorkoutSession) {
         context.insert(session)
         insertEvent(.workoutCompleted, detail: session.type)
