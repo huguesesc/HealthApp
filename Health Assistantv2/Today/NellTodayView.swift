@@ -14,6 +14,7 @@ struct NellTodayView: View {
     @Query(sort: \DailyRollup.date, order: .reverse) private var rollups: [DailyRollup]
     @Query(sort: \ActivityEvent.timestamp, order: .reverse) private var events: [ActivityEvent]
     @Query(sort: \ActiveWorkoutSession.updatedAt, order: .reverse) private var activeSessions: [ActiveWorkoutSession]
+    @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
 
     private let rewards = RewardsEngine()
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
@@ -31,6 +32,10 @@ struct NellTodayView: View {
             }
 
             dailyOverview
+
+            if profiles.first?.isCycleTrackingEnabled == true {
+                NellCycleTodayCard()
+            }
 
             if checkInToday != nil {
                 quickCheckIn

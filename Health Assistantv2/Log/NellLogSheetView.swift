@@ -1,7 +1,9 @@
 import SwiftUI
+import SwiftData
 
 struct NellLogSheetView: View {
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
 
     @State private var selectedCategory: NellLogCategory?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -44,6 +46,8 @@ struct NellLogSheetView: View {
                     SleepEntryView()
                 case .checkIn:
                     CheckInView()
+                case .cycle:
+                    NellCycleView()
                 }
             }
         }
@@ -68,7 +72,7 @@ struct NellLogSheetView: View {
                 : [GridItem(.flexible()), GridItem(.flexible())],
             spacing: Theme.Spacing.sm
         ) {
-            ForEach(NellLogCategory.allCases) { category in
+            ForEach(NellLogCategory.allCases.filter { $0 != .cycle || profiles.first?.isCycleTrackingEnabled == true }) { category in
                 categoryButton(category)
             }
         }
@@ -165,6 +169,7 @@ struct NellLogSheetView: View {
                     switch category {
                     case .sleep: path.append(.sleep)
                     case .checkIn: path.append(.checkIn)
+                    case .cycle: path.append(.cycle)
                     case .meal, .workout: break
                     }
                 }
@@ -187,6 +192,8 @@ struct NellLogSheetView: View {
             path.append(.sleep)
         case .checkIn:
             path.append(.checkIn)
+        case .cycle:
+            path.append(.cycle)
         }
     }
 }
@@ -196,6 +203,7 @@ private enum NellLogDestination: Hashable {
     case workout(String)
     case sleep
     case checkIn
+    case cycle
 }
 
 private enum NellLogCategory: String, CaseIterable, Identifiable {
@@ -203,6 +211,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
     case workout
     case sleep
     case checkIn
+    case cycle
 
     var id: String { rawValue }
 
@@ -212,6 +221,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return "Workout"
         case .sleep: return "Sleep"
         case .checkIn: return "Check-in"
+        case .cycle: return "Cycle"
         }
     }
 
@@ -221,6 +231,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return "Training and movement"
         case .sleep: return "Bedtime and recovery"
         case .checkIn: return "Energy, mood and stress"
+        case .cycle: return "Period and symptoms"
         }
     }
 
@@ -230,6 +241,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return "figure.strengthtraining.traditional"
         case .sleep: return "moon.zzz"
         case .checkIn: return "face.smiling"
+        case .cycle: return "calendar.badge.clock"
         }
     }
 
@@ -239,6 +251,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return NellPalette.training
         case .sleep: return NellPalette.sleep
         case .checkIn: return NellPalette.primary
+        case .cycle: return NellPalette.training
         }
     }
 
@@ -250,6 +263,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         switch self {
         case .sleep: return "Log last night's sleep"
         case .checkIn: return "Record how you feel today"
+        case .cycle: return "Record a cycle day"
         case .meal, .workout: return title
         }
     }
@@ -260,6 +274,8 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
             return "Add bedtime, wake time, perceived quality and optional nap information."
         case .checkIn:
             return "Record energy, mood, soreness, focus and stress without making a medical claim."
+        case .cycle:
+            return "Log a date, bleeding and optional symptoms. Records stay local."
         case .meal, .workout:
             return ""
         }

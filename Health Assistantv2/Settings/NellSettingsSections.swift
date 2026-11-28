@@ -53,6 +53,23 @@ struct NellProfilePreferencesView: View {
 
             Section {
                 NavigationLink {
+                    NellPersonalHealthSettingsView()
+                } label: {
+                    Label("About you", systemImage: "person.text.rectangle")
+                }
+                NavigationLink {
+                    NellCycleView()
+                } label: {
+                    Label("Cycle tracking and records", systemImage: "calendar.badge.clock")
+                }
+            } header: {
+                Text("Personal health")
+            } footer: {
+                Text("Sex and birth year are optional. Cycle tracking is opt-in and can be managed here at any time.")
+            }
+
+            Section {
+                NavigationLink {
                     ProfileView()
                 } label: {
                     Label("Edit coaching profile", systemImage: "list.clipboard")
@@ -136,6 +153,11 @@ struct NellPrivacySettingsView: View {
             Section("Local data") {
                 Label("Health, nutrition and training records are stored locally by default.", systemImage: "iphone")
                 Label("Connected service keys are stored in the device Keychain.", systemImage: "key.horizontal")
+            }
+
+            Section("Sensitive personal information") {
+                Text("Sex and approximate age are shared with the connected AI service only if you enable that option. Turning it off stops future profile reads from including these fields; previously shared messages may remain in the conversation or service records.")
+                Text("Cycle records remain in Nell's local database and are not automatically sent to the Coach. Turning off tracking hides its daily shortcuts; you can review or delete past records in Personalisation.")
             }
 
             Section("Apple Health") {
