@@ -6,7 +6,8 @@ import Testing
 @MainActor
 struct NellPersonalHealthTests {
     @Test func existingProfileDefaultsRemainPrivateAndUnspecified() throws {
-        let repo = HealthDataRepository(context: PersistenceController(inMemory: true).container.mainContext)
+        let controller = PersistenceController(inMemory: true)
+        let repo = HealthDataRepository(context: controller.container.mainContext)
         let profile = repo.currentProfile()
         #expect(profile.sexForHealth == .unspecified)
         #expect(!profile.isCycleTrackingEnabled)

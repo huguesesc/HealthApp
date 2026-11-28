@@ -138,6 +138,9 @@ final class ActiveWorkoutSession {
     }
 
     func remainingRestSeconds(at date: Date = .now) -> Int? {
+        if status == .paused, restStartedAt != nil, restEndsAt == nil {
+            return restDurationSeconds
+        }
         guard let restEndsAt else { return nil }
         return max(Int(ceil(restEndsAt.timeIntervalSince(date))), 0)
     }
@@ -172,6 +175,9 @@ final class ActiveWorkoutStep {
     var skippedAt: Date?
 
     var completedSets: Int
+    /// Exact snapshots of individual sets confirmed during execution.
+    /// Older active sessions have no snapshots until another set is recorded.
+    var completedSetRecordsJSON: String?
     var actualReps: Int?
     var actualDurationSeconds: Int?
     var actualDistanceMeters: Double?
@@ -252,6 +258,35 @@ final class ActiveWorkoutStep {
 
     var plannedSetCount: Int {
         max(plannedSets ?? 1, 1)
+    }
+
+    var recordedSets: [NellRecordedWorkoutSet] {
+        guard let json = completedSetRecordsJSON else { return [] }
+        return (try? JSONDecoder().decode([NellRecordedWorkoutSet].self, from: Data(json.utf8))) ?? []
+    }
+
+    func recordConfirmedSet(reps: Int?, weight: Double?) {
+        var records = recordedSets
+        let ordinal = completedSets + 1
+        // Preserve any older set count without presenting inferred values as
+        // exact. For an old in-progress session only its last actual values
+        // were retained, so these are explicitly marked as reconstructed.
+        let existingOrdinals = Set(records.map(\.ordinal))
+        if completedSets > 0 {
+            for index in 1...completedSets where !existingOrdinals.contains(index) {
+                records.append(NellRecordedWorkoutSet(
+                    ordinal: index, reps: actualReps ?? plannedReps,
+                    weight: actualWeightKilograms ?? plannedWeightKilograms,
+                    individuallyRecorded: false
+                ))
+            }
+        }
+        records.append(NellRecordedWorkoutSet(
+            ordinal: ordinal, reps: reps, weight: weight, individuallyRecorded: true
+        ))
+        if let data = try? JSONEncoder().encode(records.sorted { $0.ordinal < $1.ordinal }) {
+            completedSetRecordsJSON = String(decoding: data, as: UTF8.self)
+        }
     }
 
     func timerElapsedSeconds(at date: Date = .now) -> Int {

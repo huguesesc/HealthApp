@@ -9,7 +9,7 @@ struct PersistenceController {
 
     let container: ModelContainer
 
-    private static let schema = Schema(versionedSchema: HealthAppSchemaV3.self)
+    private static let schema = Schema(versionedSchema: HealthAppSchemaV4.self)
 
     init(inMemory: Bool = false) {
         let config = ModelConfiguration(
@@ -39,12 +39,12 @@ struct PersistenceController {
     }
 }
 
-/// Version 3 is additive: optional profile fields and an independent cycle-day
+/// Version 4 is additive: optional profile/set fields and an independent cycle-day
 /// entity. Existing data is not rewritten, and existing profiles have no
 /// demographic values, cycle opt-in or nutrition targets until explicitly set.
 /// The committed prior-store migration tests remain a required release gate.
-enum HealthAppSchemaV3: VersionedSchema {
-    static let versionIdentifier = Schema.Version(3, 0, 0)
+enum HealthAppSchemaV4: VersionedSchema {
+    static let versionIdentifier = Schema.Version(4, 0, 0)
 
     static var models: [any PersistentModel.Type] {
         [

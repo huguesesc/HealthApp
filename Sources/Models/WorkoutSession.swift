@@ -30,6 +30,9 @@ final class ExerciseSet {
     var reps: Int
     var weightKilograms: Double?
     var order: Int
+    /// True for individually confirmed execution sets; false for reconstructed
+    /// execution rows. Nil denotes older/manual records with unknown provenance.
+    var individuallyRecorded: Bool?
 
     var session: WorkoutSession?
 
