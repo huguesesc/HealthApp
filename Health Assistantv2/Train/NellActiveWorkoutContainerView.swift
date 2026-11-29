@@ -5,6 +5,8 @@ import SwiftUI
 /// source of truth for timers, persistence and exactly-once workout conversion.
 struct NellActiveWorkoutContainerView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.nellWorkoutFocus) private var workoutFocus
 
     @Bindable var session: ActiveWorkoutSession
 
@@ -14,6 +16,7 @@ struct NellActiveWorkoutContainerView: View {
     private let mediaResolver: any ExerciseMediaResolving
 
     @State private var resolvedMediaDefinition: ExerciseDefinition?
+    @State private var resolvedMediaStepID: UUID?
 
     init(
         session: ActiveWorkoutSession,
@@ -35,96 +38,75 @@ struct NellActiveWorkoutContainerView: View {
 
     var body: some View {
         ZStack {
-            VStack(spacing: 0) {
-                focusedHeader
-
-                if let step = session.currentStep,
-                   session.status == .inProgress || session.status == .paused {
-                    motionGuide(for: step)
-                    Divider()
-                }
-
-                ActiveWorkoutView(session: session)
-            }
-            .background(NellPalette.background)
+            ActiveWorkoutView(session: session, movementGuide: currentMovementGuide)
+                .accessibilityHidden(isComplete)
 
             if isComplete {
                 completionOverlay
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .animation(.easeInOut(duration: Theme.Motion.tabTransition), value: isComplete)
+        .background(Theme.GradientToken.screen)
+        .animation(reduceMotion ? nil : .easeInOut(duration: Theme.Motion.tabTransition), value: isComplete)
         .toolbar(.hidden, for: .tabBar)
+        .onAppear { workoutFocus.wrappedValue = true }
+        .onDisappear { workoutFocus.wrappedValue = false }
     }
 
-    private var focusedHeader: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text(session.titleSnapshot)
-                        .font(Theme.FontToken.navigationTitle)
-                        .foregroundStyle(Color.white)
-                        .lineLimit(2)
-
-                    Text(session.status.displayName)
-                        .font(Theme.FontToken.caption)
-                        .foregroundStyle(Color.white.opacity(0.76))
-                }
-
-                Spacer(minLength: Theme.Spacing.sm)
-
-                Text("\(Int(session.progressFraction * 100))%")
-                    .font(Theme.FontToken.metric)
-                    .foregroundStyle(Color.white)
-                    .monospacedDigit()
-            }
-
-            ProgressView(value: session.progressFraction)
-                .tint(Color.white)
-                .accessibilityLabel("Workout progress")
-                .accessibilityValue("\(Int(session.progressFraction * 100)) percent")
-        }
-        .padding(.horizontal, NellLayout.screenPadding)
-        .padding(.top, Theme.Spacing.sm)
-        .padding(.bottom, Theme.Spacing.md)
-        .background(NellPalette.forest)
+    /// The illustration belongs inside the execution scroll, not in a second
+    /// pinned header competing with the timer and current-set controls.
+    private var currentMovementGuide: AnyView? {
+        guard let step = session.currentStep,
+              session.status == .inProgress || session.status == .paused else { return nil }
+        return AnyView(motionGuide(for: step))
     }
 
     private func motionGuide(for step: ActiveWorkoutStep) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            mediaOrMotion(for: step)
-                .frame(width: 150, height: 94)
-
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("Movement Guide")
-                    .font(Theme.FontToken.caption)
-                    .foregroundStyle(NellPalette.primary)
-
-                Text(step.title)
-                    .font(Theme.FontToken.cardTitle)
-                    .foregroundStyle(NellPalette.textPrimary)
-                    .lineLimit(2)
-
-                if hasRealMedia {
-                    Text("Catalogue illustration")
-                        .font(Theme.FontToken.caption)
-                        .foregroundStyle(NellPalette.textSecondary)
-                } else {
-                    Text("General start and finish positions")
-                        .font(Theme.FontToken.caption)
-                        .foregroundStyle(NellPalette.textSecondary)
+        NellCard {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.md) {
+                    mediaOrMotion(for: step)
+                        .frame(width: 132, height: 90)
+                    movementGuideCaption(for: step)
+                    Spacer(minLength: 0)
+                }
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    movementGuideCaption(for: step)
+                    mediaOrMotion(for: step)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 110)
                 }
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, NellLayout.screenPadding)
-        .padding(.vertical, Theme.Spacing.xs)
-        .background(NellPalette.surface)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .task(id: step.id) {
             await resolveMediaDefinition(for: step)
         }
+    }
+
+    private func movementGuideCaption(for step: ActiveWorkoutStep) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text("Movement guide")
+                .font(Theme.FontToken.caption)
+                .foregroundStyle(NellPalette.primary)
+            Text(step.title)
+                .font(Theme.FontToken.cardTitle)
+                .foregroundStyle(NellPalette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(hasRealMedia(for: step) ? "Catalogue illustration" : "General movement illustration")
+                .font(Theme.FontToken.caption)
+                .foregroundStyle(NellPalette.textSecondary)
+            if resolvedMediaStepID == step.id, let definition = resolvedMediaDefinition {
+                NavigationLink {
+                    ExerciseCatalogDetailView(definition: definition, mediaResolver: mediaResolver)
+                } label: {
+                    Label("View movement", systemImage: "play.circle")
+                        .font(Theme.FontToken.caption.weight(.semibold))
+                }
+                .accessibilityIdentifier("active.movement.detail")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Fallback chain: real catalogue media when the step carries a stable ID
@@ -132,7 +114,8 @@ struct NellActiveWorkoutContainerView: View {
     /// generated vector illustration. Written instructions stay primary.
     @ViewBuilder
     private func mediaOrMotion(for step: ActiveWorkoutStep) -> some View {
-        if let media = resolvedMediaDefinition?.media, media.isEmpty == false {
+        if resolvedMediaStepID == step.id,
+           let media = resolvedMediaDefinition?.media, media.isEmpty == false {
             ExerciseMediaView(
                 media: media,
                 fallbackTitle: step.title,
@@ -149,21 +132,23 @@ struct NellActiveWorkoutContainerView: View {
         }
     }
 
-    private var hasRealMedia: Bool {
-        resolvedMediaDefinition?.media?.isEmpty == false
+    private func hasRealMedia(for step: ActiveWorkoutStep) -> Bool {
+        resolvedMediaStepID == step.id && resolvedMediaDefinition?.media?.isEmpty == false
     }
 
     private func resolveMediaDefinition(for step: ActiveWorkoutStep) async {
-        // Clear first so a slow lookup can never show the previous step's
-        // illustration next to the new step's title.
+        resolvedMediaStepID = nil
         resolvedMediaDefinition = nil
         let reference = step.exerciseIDSnapshot ?? step.title
-        resolvedMediaDefinition = await catalogue.resolve(reference: reference)
+        let definition = await catalogue.resolve(reference: reference)
+        guard !Task.isCancelled, session.currentStep?.id == step.id else { return }
+        resolvedMediaDefinition = definition
+        resolvedMediaStepID = step.id
     }
 
     private var completionOverlay: some View {
         ZStack {
-            NellPalette.background
+            Theme.GradientToken.screen
                 .ignoresSafeArea()
 
             ScrollView {
@@ -265,7 +250,7 @@ struct NellActiveWorkoutLauncherView: View {
                 .task { prepare() }
             }
         }
-        .background(NellPalette.background)
+        .background(Theme.GradientToken.screen)
     }
 
     private func prepare() {

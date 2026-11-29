@@ -23,6 +23,8 @@ enum NellPalette {
     static let moss = Theme.ColorToken.nutrition
     static let cream = Theme.ColorToken.surfaceSecondary
     static let amber = Theme.ColorToken.brandSecondary
+    static let amberInk = Theme.ColorToken.amberInk
+    static let onPrimary = Theme.ColorToken.onBrandPrimary
 
     static let background = Theme.ColorToken.backgroundPrimary
     static let groupedBackground = Theme.ColorToken.backgroundSecondary

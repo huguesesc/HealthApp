@@ -139,7 +139,7 @@ struct ActiveWorkoutModeTests {
         let squat = try #require(session.currentStep)
 
         _ = repo.completeActiveWorkoutSet(squat, reps: 8, weightKilograms: 12)
-        _ = repo.completeActiveWorkoutSet(squat, reps: 8, weightKilograms: 12)
+        _ = repo.completeActiveWorkoutSet(squat, reps: 6, weightKilograms: 14)
         if let cooldown = session.currentStep {
             repo.completeActiveWorkoutStep(cooldown)
         }
@@ -152,7 +152,11 @@ struct ActiveWorkoutModeTests {
         #expect(session.actualEffort == 7)
         #expect(repo.allWorkouts().count == 1)
         #expect(repo.allWorkouts().first?.type == "Home strength")
-        #expect(repo.allWorkouts().first?.sets.count == 2)
+        let sets = try #require(repo.allWorkouts().first).sets.sorted { $0.order < $1.order }
+        #expect(sets.count == 2)
+        #expect(sets.map(\.reps) == [8, 6])
+        #expect(sets.map(\.weightKilograms) == [12, 14])
+        #expect(sets.allSatisfy { $0.individuallyRecorded == true })
     }
 
     @Test func endingEarlyDoesNotCreateCompletedWorkoutLog() throws {
@@ -164,5 +168,21 @@ struct ActiveWorkoutModeTests {
 
         #expect(session.status == .abandoned)
         #expect(repo.allWorkouts().isEmpty)
+    }
+
+    @Test func restAdjustmentsAndPausedCountdownAreDurable() throws {
+        let context = makeContext()
+        let repo = HealthDataRepository(context: context)
+        let session = try #require(repo.startActiveWorkout(from: makePlan(repo: repo)))
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        repo.startRestTimer(for: session, seconds: 60, at: start)
+        repo.adjustRestTimer(for: session, by: 15, at: start.addingTimeInterval(20))
+        #expect(session.remainingRestSeconds(at: start.addingTimeInterval(20)) == 55)
+        repo.pauseActiveWorkout(session, at: start.addingTimeInterval(25))
+        #expect(session.remainingRestSeconds(at: start.addingTimeInterval(300)) == 50)
+        repo.resumeActiveWorkout(session, at: start.addingTimeInterval(300))
+        #expect(session.remainingRestSeconds(at: start.addingTimeInterval(310)) == 40)
+        repo.adjustRestTimer(for: session, by: -15, at: start.addingTimeInterval(310))
+        #expect(session.remainingRestSeconds(at: start.addingTimeInterval(310)) == 25)
     }
 }

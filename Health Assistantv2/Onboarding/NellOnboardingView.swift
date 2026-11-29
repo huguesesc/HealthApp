@@ -1,6 +1,8 @@
 import SwiftUI
+import SwiftData
 
 struct NellOnboardingView: View {
+    @Environment(\.modelContext) private var modelContext
     @Binding var isComplete: Bool
 
     @AppStorage("nell.profile.displayName") private var storedDisplayName = ""
@@ -13,8 +15,10 @@ struct NellOnboardingView: View {
     @State private var selectedGoals: Set<NellOnboardingGoal> = []
     @State private var trainingContext: NellTrainingContext = .mixed
     @State private var movementNotes = ""
+    @State private var personalHealth = NellPersonalHealthDraft()
+    @State private var personalHealthError: String?
 
-    private let finalStep = 4
+    private let finalStep = 5
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,18 +37,30 @@ struct NellOnboardingView: View {
                 )
                 .tag(2)
 
+                OnboardingPageContainer {
+                    NellPersonalHealthFields(draft: $personalHealth, showCycleForEveryone: false)
+                }
+                .tag(3)
+
                 MovementOnboardingPage(notes: $movementNotes)
-                    .tag(3)
+                    .tag(4)
 
                 IntegrationsOnboardingPage()
-                    .tag(4)
+                    .tag(5)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .animation(.easeInOut(duration: Theme.Motion.tabTransition), value: step)
 
+            if let personalHealthError {
+                Text(personalHealthError)
+                    .font(Theme.FontToken.caption)
+                    .foregroundStyle(NellPalette.destructive)
+                    .padding(.horizontal, NellLayout.screenPadding)
+            }
+
             onboardingControls
         }
-        .background(NellPalette.background.ignoresSafeArea())
+        .background(Theme.GradientToken.screen.ignoresSafeArea())
         .interactiveDismissDisabled()
         .onAppear(perform: loadStoredProfile)
     }
@@ -78,7 +94,8 @@ struct NellOnboardingView: View {
 
             Button(step == finalStep ? "Start using Nell" : "Continue", action: continueOnboarding)
                 .buttonStyle(.nellPrimary)
-                .disabled(step == 1 && selectedGoals.isEmpty)
+                .disabled((step == 1 && selectedGoals.isEmpty) ||
+                          ((step == 3 || step == finalStep) && !personalHealth.isValid))
         }
         .padding(NellLayout.screenPadding)
         .background(NellPalette.surface)
@@ -93,8 +110,14 @@ struct NellOnboardingView: View {
 
     private func continueOnboarding() {
         guard step < finalStep else {
-            saveProfile()
-            isComplete = true
+            do {
+                try HealthDataRepository(context: modelContext).savePersonalHealth(personalHealth)
+                personalHealthError = nil
+                saveProfile()
+                isComplete = true
+            } catch {
+                personalHealthError = "Could not save your profile. Check your details and try again."
+            }
             return
         }
         step += 1
@@ -103,6 +126,9 @@ struct NellOnboardingView: View {
     private func loadStoredProfile() {
         displayName = storedDisplayName
         movementNotes = storedMovementNotes
+        if let profile = HealthDataRepository(context: modelContext).existingProfile() {
+            personalHealth = NellPersonalHealthDraft(profile: profile)
+        }
         if let context = NellTrainingContext(rawValue: storedTrainingContext) {
             trainingContext = context
         }

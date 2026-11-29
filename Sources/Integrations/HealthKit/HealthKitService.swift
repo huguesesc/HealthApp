@@ -49,6 +49,24 @@ final class HealthKitService {
         }
     }
 
+    /// Requested independently from activity/sleep permissions, only after a
+    /// user taps Import birthday. Authorization success does not imply read access.
+    func fetchBirthDateComponents() async throws -> DateComponents {
+        guard isAvailable else { throw HealthKitServiceError.unavailable }
+        guard let type = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) else {
+            throw HealthKitServiceError.missingType("date of birth")
+        }
+        let healthStore = store
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            healthStore.requestAuthorization(toShare: Set<HKSampleType>(), read: Set<HKObjectType>([type])) { success, error in
+                if let error { continuation.resume(throwing: error) }
+                else if success { continuation.resume() }
+                else { continuation.resume(throwing: HealthKitServiceError.authorizationDenied) }
+            }
+        }
+        return try healthStore.dateOfBirthComponents()
+    }
+
     func fetchDailyImports(days: Int = 30) async throws -> [HealthKitDailyImport] {
         guard isAvailable else { throw HealthKitServiceError.unavailable }
         let boundedDays = min(max(days, 1), 60)

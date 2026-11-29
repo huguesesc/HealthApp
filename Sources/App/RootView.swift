@@ -23,6 +23,7 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(preferredColorScheme)
+        .modifier(NellWorkoutActivityBridge(onboardingComplete: onboardingComplete))
     }
 
     private var onboardingBinding: Binding<Bool> {

@@ -9,6 +9,7 @@ struct MealEntryView: View {
     @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
 
     @State private var text: String
+    @State private var timestamp: Date
     @State private var calories = ""
     @State private var protein = ""
     @State private var carbs = ""
@@ -16,13 +17,38 @@ struct MealEntryView: View {
     @State private var isEstimating = false
     @State private var estimateNote: String?
     @State private var estimateError: String?
+    @State private var estimatedDescription: String?
+    @State private var saveError: String?
     @State private var savedMessage: String?
+
+    private var numbers: Result<NellMealDraftNumbers, Error> {
+        Result { try NellMealDraftNumbers(calories: calories, protein: protein, carbs: carbs, fat: fat) }
+    }
+
+    private var validationMessage: String? {
+        guard case .failure(let error) = numbers else { return nil }
+        return error.localizedDescription
+    }
+
+    private var estimateNeedsReview: Bool {
+        guard let estimatedDescription else { return false }
+        return estimatedDescription != text.trimmed
+    }
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
     private var hasKey: Bool { APIKeyStore.read()?.isEmpty == false }
 
-    init(initialText: String = "") {
-        _text = State(initialValue: initialText)
+    init(initialText: String = "", initialDate: Date = .now, repeating: NellMealRepeatDraft? = nil) {
+        _text = State(initialValue: repeating?.description ?? initialText)
+        _timestamp = State(initialValue: min(initialDate, .now))
+        if let repeating {
+            _calories = State(initialValue: repeating.calories)
+            _protein = State(initialValue: repeating.protein)
+            _carbs = State(initialValue: repeating.carbs)
+            _fat = State(initialValue: repeating.fat)
+            _estimateNote = State(initialValue: "Copied from a previous meal; review portions and values before saving.")
+            _estimatedDescription = State(initialValue: repeating.description.trimmed)
+        }
     }
 
     var body: some View {
@@ -38,26 +64,32 @@ struct MealEntryView: View {
 
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    DatePicker("Meal date and time", selection: $timestamp, in: ...Date.now,
+                               displayedComponents: [.date, .hourAndMinute])
+                        .accessibilityIdentifier("meal.date")
+                    Divider()
                     NellTextField(
                         title: "What did you have?",
                         text: $text,
-                        prompt: "e.g. two eggs, toast and coffee",
+                        prompt: "e.g. 150 g cooked chicken, 200 g rice, 1 tsp oil",
                         axis: .vertical,
                         lineLimit: 2...6
                     )
 
+                    NellMealPortionGuide()
+
                     Button(action: estimateWithAI) {
                         if isEstimating {
                             HStack(spacing: Theme.Spacing.xs) {
-                                ProgressView().tint(Color.white)
+                                ProgressView().tint(NellPalette.primary)
                                 Text("Estimating…")
                             }
                         } else {
                             Label("Estimate with AI", systemImage: "sparkles")
                         }
                     }
-                    .buttonStyle(.nellPrimary)
-                    .disabled(text.trimmed.isEmpty || isEstimating)
+                    .buttonStyle(.nellSecondary)
+                    .disabled(text.trimmed.isEmpty || isEstimating || !hasKey)
 
                     if !hasKey {
                         Label(
@@ -66,6 +98,8 @@ struct MealEntryView: View {
                         )
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
+                        NavigationLink("Open connection settings") { SettingsView() }
+                            .font(Theme.FontToken.secondaryBody.weight(.semibold))
                     }
 
                     if let estimateNote {
@@ -98,9 +132,39 @@ struct MealEntryView: View {
                 }
             }
 
+            if let validationMessage {
+                Label(validationMessage, systemImage: "exclamationmark.circle")
+                    .font(Theme.FontToken.secondaryBody)
+                    .foregroundStyle(NellPalette.destructive)
+            }
+
+            if estimateNeedsReview {
+                NellCard {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text("Meal description changed")
+                            .font(Theme.FontToken.cardTitle)
+                            .foregroundStyle(NellPalette.textPrimary)
+                        Text("The previous estimate may no longer apply. Estimate again, or review and keep the numbers as your own entry.")
+                            .font(Theme.FontToken.secondaryBody)
+                            .foregroundStyle(NellPalette.textSecondary)
+                        Button("Keep reviewed values") {
+                            estimatedDescription = nil
+                            estimateNote = nil
+                        }
+                        .buttonStyle(.nellSecondary)
+                    }
+                }
+            }
+
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle")
+                    .font(Theme.FontToken.secondaryBody)
+                    .foregroundStyle(NellPalette.destructive)
+            }
+
             Button("Save meal", action: addMeal)
                 .buttonStyle(.nellPrimary)
-                .disabled(text.trimmed.isEmpty)
+                .disabled(text.trimmed.isEmpty || validationMessage != nil || estimateNeedsReview || isEstimating)
 
             if let savedMessage {
                 NellConfirmationCard(title: "Meal logged", message: savedMessage)
@@ -122,6 +186,7 @@ struct MealEntryView: View {
         }
         .navigationTitle("Meal")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func numberField(
@@ -137,6 +202,7 @@ struct MealEntryView: View {
             Spacer()
             TextField("Optional", text: text)
                 .keyboardType(keyboard)
+                .accessibilityLabel("\(title), \(unit)")
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 110)
             Text(unit)
@@ -173,50 +239,78 @@ struct MealEntryView: View {
     }
 
     private func estimateWithAI() {
+        guard hasKey, !isEstimating else { return }
+        let description = text.trimmed
+        guard !description.isEmpty else { return }
+        let originalNumbers = [calories, protein, carbs, fat]
+
         estimateError = nil
-        estimateNote = nil
+        saveError = nil
         savedMessage = nil
-
-        guard hasKey else {
-            estimateError = "No Claude API key is saved. Review Coach connection in Settings."
-            return
-        }
-
         isEstimating = true
         Task { @MainActor in
+            defer { isEstimating = false }
             do {
-                let estimate = try await AIClientFactory.makeDefault().parseMeal(text: text.trimmed)
-                calories = String(estimate.calories)
-                protein = String(format: "%g", estimate.proteinGrams)
-                carbs = String(format: "%g", estimate.carbsGrams)
-                fat = String(format: "%g", estimate.fatGrams)
+                let estimate = try await AIClientFactory.makeDefault().parseMeal(text: description)
+                guard text.trimmed == description, [calories, protein, carbs, fat] == originalNumbers else {
+                    estimateError = "Your draft changed during estimation. No values were overwritten."
+                    return
+                }
+                guard NellMealRepeatDraft.validNutrition(calories: estimate.calories,
+                       grams: [estimate.proteinGrams, estimate.carbsGrams, estimate.fatGrams]) else {
+                    estimateError = "The estimate returned invalid nutrition values."
+                    return
+                }
+                let values = [String(estimate.calories), NellMealRepeatDraft.gramText(estimate.proteinGrams),
+                              NellMealRepeatDraft.gramText(estimate.carbsGrams), NellMealRepeatDraft.gramText(estimate.fatGrams)]
+                _ = try NellMealDraftNumbers(calories: values[0], protein: values[1], carbs: values[2], fat: values[3])
+                calories = values[0]
+                protein = values[1]
+                carbs = values[2]
+                fat = values[3]
                 estimateNote = estimate.uncertaintyNote
+                estimatedDescription = description
+            } catch let error as NellMealDraftNumberError {
+                estimateError = "The estimate returned invalid values. \(error.localizedDescription)"
             } catch {
                 estimateError = AIErrorMessage.describe(error, operation: "meal estimate")
             }
-            isEstimating = false
         }
     }
 
     private func addMeal() {
         let description = text.trimmed
-        guard !description.isEmpty else { return }
+        guard !description.isEmpty, !isEstimating, !estimateNeedsReview,
+              case .success(let parsed) = numbers else { return }
 
-        let meal = Meal(rawText: description)
-        meal.calories = Int(calories)
-        meal.proteinGrams = Double(protein)
-        meal.carbsGrams = Double(carbs)
-        meal.fatGrams = Double(fat)
+        guard timestamp <= Date.now else {
+            saveError = "The meal date cannot be in the future."
+            return
+        }
+        let meal = Meal(timestamp: timestamp, rawText: description)
+        meal.calories = parsed.calories
+        meal.proteinGrams = parsed.protein
+        meal.carbsGrams = parsed.carbs
+        meal.fatGrams = parsed.fat
         meal.uncertaintyNote = estimateNote
-        repo.addMeal(meal)
+        saveError = nil
+
+        do {
+            try repo.addMealChecked(meal)
+        } catch {
+            saveError = "Could not save this meal. Your draft is still here; please try again."
+            return
+        }
 
         savedMessage = "\(description) was saved on this device."
         text = ""
+        if Calendar.current.isDateInToday(timestamp) { timestamp = .now }
         calories = ""
         protein = ""
         carbs = ""
         fat = ""
         estimateNote = nil
+        estimatedDescription = nil
         estimateError = nil
     }
 }

@@ -24,12 +24,17 @@ struct SettingsView: View {
         Form {
             profileSection
             experienceSection
+            NavigationLink {
+                NellWorkoutActivitySettingsView()
+            } label: {
+                Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
+            }
             coachConnectionSection
             appleHealthSection
             privacySection
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Settings")
     }
 
@@ -40,6 +45,7 @@ struct SettingsView: View {
             } label: {
                 Label("Personalisation and profile", systemImage: "person.crop.circle")
             }
+            .accessibilityIdentifier("settings.profile")
 
             NavigationLink {
                 WorkoutLocationsView()

@@ -24,9 +24,46 @@ struct HealthDataRepository {
     // MARK: - Writes (each also records an ActivityEvent)
 
     func addMeal(_ meal: Meal) {
+        try? addMealChecked(meal)
+    }
+
+    /// The manual logging form must not claim success until its write succeeds.
+    /// Commit the meal, activity event and its actual day's nutrition summary
+    /// together. Restore only records touched by this action on failure.
+    func addMealChecked(_ meal: Meal) throws {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: meal.timestamp)
+        let priorMeals = try context.fetch(FetchDescriptor<Meal>())
+            .filter { calendar.isDate($0.timestamp, inSameDayAs: day) }
+        let existing = try context.fetch(FetchDescriptor<DailyRollup>())
+            .first { calendar.isDate($0.date, inSameDayAs: day) }
+        let rollup = existing ?? DailyRollup(date: day)
+        let previous = (rollup.mealsLogged, rollup.totalCalories, rollup.summaryText, rollup.modelUsed)
+        let event = ActivityEvent(type: .mealLogged, detail: meal.rawText)
         context.insert(meal)
-        insertEvent(.mealLogged, detail: meal.rawText)
-        persist()
+        context.insert(event)
+        if existing == nil { context.insert(rollup) }
+        let dayMeals = priorMeals + [meal]
+        rollup.mealsLogged = dayMeals.count
+        rollup.totalCalories = Self.recordedCalories(dayMeals)
+        rollup.summaryText = nil
+        rollup.modelUsed = nil
+
+        do {
+            try context.save()
+        } catch {
+            context.delete(event)
+            context.delete(meal)
+            if existing == nil {
+                context.delete(rollup)
+            } else {
+                rollup.mealsLogged = previous.0
+                rollup.totalCalories = previous.1
+                rollup.summaryText = previous.2
+                rollup.modelUsed = previous.3
+            }
+            throw error
+        }
     }
 
     func addWorkout(_ session: WorkoutSession) {
@@ -101,8 +138,7 @@ struct HealthDataRepository {
 
         let meals = mealsToday()
         rollup.mealsLogged = meals.count
-        let calories = meals.compactMap(\.calories)
-        rollup.totalCalories = calories.isEmpty ? nil : calories.reduce(0, +)
+        rollup.totalCalories = Self.recordedCalories(meals)
 
         let workouts = workoutsToday()
         rollup.workoutCompleted = !workouts.isEmpty
@@ -125,8 +161,12 @@ struct HealthDataRepository {
 
     /// Compact, Codable snapshots for the AI assistant's context window.
     func recentRollupSnapshots(days: Int = 14) -> [RollupSnapshot] {
-        recentRollups(days: days).map { rollup in
-            RollupSnapshot(
+        let calendar = Calendar.current
+        let mealsByDay = Dictionary(grouping: allMeals()) { calendar.startOfDay(for: $0.timestamp) }
+        return recentRollups(days: days).map { rollup in
+            let dayMeals = mealsByDay[calendar.startOfDay(for: rollup.date)] ?? []
+            let calorieCount = dayMeals.filter { $0.calories.map { $0 >= 0 } == true }.count
+            return RollupSnapshot(
                 date: rollup.date,
                 mealsLogged: rollup.mealsLogged,
                 totalCalories: rollup.totalCalories,
@@ -141,7 +181,8 @@ struct HealthDataRepository {
                 healthWorkoutSummary: rollup.healthWorkoutSummary,
                 healthSleepHours: rollup.healthSleepHours,
                 healthRestingHeartRate: rollup.healthRestingHeartRate,
-                screenTimeExceeded: rollup.screenTimeExceeded
+                screenTimeExceeded: rollup.screenTimeExceeded,
+                calorieRecordsCount: calorieCount
             )
         }
     }
@@ -248,6 +289,18 @@ struct HealthDataRepository {
 
     // MARK: - Helpers
 
+    private static func recordedCalories(_ meals: [Meal]) -> Int? {
+        let values = meals.compactMap(\.calories).filter { $0 >= 0 }
+        guard !values.isEmpty else { return nil }
+        var sum = 0
+        for value in values {
+            let (next, overflow) = sum.addingReportingOverflow(value)
+            guard !overflow else { return nil }
+            sum = next
+        }
+        return sum
+    }
+
     private func insertEvent(_ type: ActivityEventType, detail: String? = nil) {
         context.insert(ActivityEvent(type: type, detail: detail))
     }
@@ -299,4 +352,6 @@ struct RollupSnapshot: Codable, Equatable {
     var healthSleepHours: Double?
     var healthRestingHeartRate: Int?
     var screenTimeExceeded: Bool?
+    /// Coverage among logged meals, not coverage of total food intake.
+    var calorieRecordsCount: Int? = nil
 }

@@ -5,6 +5,7 @@ import SwiftUI
 /// confirmation cards; future workout-plan requests render editable saved-plan drafts.
 struct ChatView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Optional externally-owned engine. The shell injects one so the
     /// conversation survives tab switches instead of resetting every time the
     /// Coach destination is rebuilt.
@@ -62,11 +63,19 @@ struct ChatView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
             }
-            .background(NellPalette.background)
-            .onChange(of: engine.items.count) {
-                withAnimation {
+            .background(Theme.GradientToken.screen)
+            .task {
+                if !engine.items.isEmpty {
+                    await Task.yield()
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: engine.items.count) {
+                scrollToLatest(proxy)
+            }
+            .onChange(of: engine.isThinking) {
+                scrollToLatest(proxy)
             }
             .safeAreaInset(edge: .bottom) {
                 composer(engine)
@@ -83,8 +92,8 @@ struct ChatView: View {
                 Text(text)
                     .padding(.vertical, 10)
                     .padding(.horizontal, 14)
-                    .background(Theme.evergreen, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .foregroundStyle(.white)
+                    .background(Theme.GradientToken.primary(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .foregroundStyle(NellPalette.onPrimary)
             }
         case .assistant(_, let text):
             HStack {
@@ -108,11 +117,15 @@ struct ChatView: View {
     }
 
     private func composer(_ engine: ChatEngine) -> some View {
-        HStack(spacing: 10) {
-            TextField("Log something, ask a question, or build a plan…", text: $draft, axis: .vertical)
+        HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
+            TextField("Message Nell", text: $draft, axis: .vertical)
                 .lineLimit(1...4)
-                .padding(.vertical, 9)
-                .padding(.horizontal, 14)
+                .font(Theme.FontToken.body)
+                .padding(.vertical, Theme.Spacing.sm)
+                .padding(.horizontal, Theme.Spacing.md)
+                .frame(minHeight: NellLayout.minimumTouchTarget)
+                .accessibilityIdentifier("coach.composer")
+                .accessibilityLabel("Message Nell")
                 .background(
                     NellPalette.elevatedSurface,
                     in: RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -124,24 +137,40 @@ struct ChatView: View {
                 .onSubmit(sendDraft)
             Button(action: sendDraft) {
                 Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 30))
+                    .font(.system(size: 32))
                     .foregroundStyle(
                         draft.trimmed.isEmpty || engine.isThinking
-                            ? Color.secondary
+                            ? NellPalette.textTertiary
                             : NellPalette.primary
                     )
+                    .frame(width: NellLayout.minimumTouchTarget, height: NellLayout.minimumTouchTarget)
+                    .contentShape(Rectangle())
             }
             .disabled(draft.trimmed.isEmpty || engine.isThinking)
-            .accessibilityLabel("Send")
+            .accessibilityLabel("Send message")
+            .accessibilityIdentifier("coach.send")
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.horizontal, NellLayout.screenPadding)
+        .padding(.vertical, Theme.Spacing.xs)
         .background(NellPalette.surface)
+        .overlay(alignment: .top) {
+            Rectangle().fill(NellPalette.border).frame(height: Theme.Border.standard)
+        }
+    }
+
+    private func scrollToLatest(_ proxy: ScrollViewProxy) {
+        if reduceMotion {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        } else {
+            withAnimation(.easeOut(duration: Theme.Motion.tabTransition)) {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        }
     }
 
     private func sendDraft() {
-        guard let engine else { return }
-        let text = draft
+        guard let engine, !engine.isThinking, !draft.trimmed.isEmpty else { return }
+        let text = draft.trimmed
         draft = ""
         engine.send(text)
     }
@@ -357,7 +386,7 @@ private struct MealCardContent: View {
                 if let confidence = meal.confidence {
                     Text("· confidence \(confidence)")
                         .font(.caption)
-                        .foregroundStyle(Theme.honey)
+                        .foregroundStyle(NellPalette.amberInk)
                 }
             }
         }

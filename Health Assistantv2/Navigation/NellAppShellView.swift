@@ -4,33 +4,54 @@ struct NellAppShellView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var selection: NellAppSection = .today
     @State private var presentedSheet: NellAppSheet?
+    @State private var workoutLinkID: UUID?
+    @State private var trainNavigationID = UUID()
+    @State private var workoutFocused = false
     /// Owned here so the conversation persists across tab switches for the
     /// whole session instead of resetting each time the Coach tab rebuilds.
     @State private var coachEngine: ChatEngine?
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            NellPalette.background
+            Theme.GradientToken.screen
                 .ignoresSafeArea()
 
             selectedContent
+                .environment(\.nellWorkoutFocus, $workoutFocused)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Color.clear.frame(height: Theme.Size.tabBarHeight + Theme.Spacing.sm)
+                    if !workoutFocused {
+                        Color.clear.frame(height: Theme.Size.tabBarHeight + Theme.Spacing.sm)
+                    }
                 }
 
-            NellTabBar(selection: $selection) {
-                presentedSheet = .log
+            if !workoutFocused {
+                NellTabBar(selection: $selection) {
+                    presentedSheet = .log
+                }
             }
         }
         .tint(NellPalette.primary)
+        .onOpenURL { url in
+            guard url.scheme?.lowercased() == "nell", url.host == "workout" else { return }
+            presentedSheet = nil
+            let sessions = HealthDataRepository(context: modelContext).resumableActiveWorkouts()
+            if let requested = NellWorkoutLink.sessionID(from: url) {
+                workoutLinkID = sessions.first(where: { $0.id == requested })?.id
+            } else {
+                workoutLinkID = sessions.first?.id
+            }
+            workoutFocused = false
+            trainNavigationID = UUID()
+            selection = .train
+        }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case .log:
                 NellLogSheetView()
-                    .presentationDetents([.medium, .large])
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
-                    .presentationBackground(NellPalette.groupedBackground)
+                    .presentationBackground(Theme.GradientToken.grouped)
             }
         }
     }
@@ -49,8 +70,29 @@ struct NellAppShellView: View {
         case .nutrition:
             NavigationStack { NellNutritionView() }
         case .train:
-            NavigationStack { NellTrainHomeView() }
+            NavigationStack {
+                NellTrainHomeView()
+                    .navigationDestination(item: $workoutLinkID) { id in
+                        if let session = HealthDataRepository(context: modelContext).resumableActiveWorkouts().first(where: { $0.id == id }) {
+                            NellActiveWorkoutContainerView(session: session)
+                        } else {
+                            ContentUnavailableView("Workout no longer active", systemImage: "dumbbell")
+                        }
+                    }
+            }
+            .id(trainNavigationID)
         }
+    }
+}
+
+private struct NellWorkoutFocusKey: EnvironmentKey {
+    static let defaultValue: Binding<Bool> = .constant(false)
+}
+
+extension EnvironmentValues {
+    var nellWorkoutFocus: Binding<Bool> {
+        get { self[NellWorkoutFocusKey.self] }
+        set { self[NellWorkoutFocusKey.self] = newValue }
     }
 }
 
@@ -126,12 +168,20 @@ private struct NellTabBar: View {
         } label: {
             VStack(spacing: Theme.Spacing.xxs) {
                 Image(systemName: selection == section ? section.selectedSymbol : section.symbol)
-                    .font(.system(size: Theme.Size.tabIcon, weight: .medium))
-                    .frame(height: 26)
+                    .font(.system(size: Theme.Size.tabIcon, weight: selection == section ? .semibold : .medium))
+                    .frame(width: 44, height: 30)
+                    .background {
+                        if selection == section {
+                            Capsule().fill(NellPalette.primary.opacity(0.13))
+                        }
+                    }
+                    .accessibilityHidden(true)
 
                 Text(section.rawValue)
-                    .font(Theme.FontToken.tabLabel)
+                    .font(Theme.FontToken.tabLabel.weight(selection == section ? .semibold : .medium))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
             .foregroundStyle(selection == section ? NellPalette.primary : NellPalette.textTertiary)
             .frame(maxWidth: .infinity)
@@ -140,6 +190,7 @@ private struct NellTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(section.rawValue)
+        .accessibilityAddTraits(selection == section ? .isSelected : [])
         .accessibilityIdentifier("shell.tab.\(section.rawValue.lowercased())")
     }
 
@@ -173,7 +224,9 @@ private struct NellTabBar: View {
                 .offset(y: Theme.Size.coachTabVerticalOffset)
 
                 Text(NellAppSection.coach.rawValue)
-                    .font(Theme.FontToken.tabLabel)
+                    .font(Theme.FontToken.tabLabel.weight(selection == .coach ? .semibold : .medium))
+                    .lineLimit(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .foregroundStyle(selection == .coach ? NellPalette.primary : NellPalette.textTertiary)
                     .offset(y: Theme.Size.coachTabVerticalOffset)
             }
@@ -182,6 +235,7 @@ private struct NellTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Nell")
+        .accessibilityAddTraits(selection == .coach ? .isSelected : [])
         .accessibilityHint("Open your Nell conversation")
         .accessibilityIdentifier("shell.tab.nell")
     }

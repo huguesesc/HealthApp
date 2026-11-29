@@ -243,13 +243,22 @@ extension HealthDataRepository {
 
         step.startedAt = step.startedAt ?? date
         step.statusRaw = ActiveWorkoutStepStatus.active.rawValue
-        step.completedSets = min(step.completedSets + 1, step.plannedSetCount)
-        step.actualReps = reps.map { max($0, 0) }
-        step.actualWeightKilograms = weightKilograms.map { max($0, 0) }
+        guard step.completedSets < step.plannedSetCount else { return false }
+        let confirmedReps = reps.map { max($0, 0) }
+        let confirmedWeight = weightKilograms.flatMap { $0.isFinite ? max($0, 0) : nil }
+        step.recordConfirmedSet(reps: confirmedReps, weight: confirmedWeight)
+        step.completedSets += 1
+        step.actualReps = confirmedReps
+        step.actualWeightKilograms = confirmedWeight
         step.updatedAt = date
 
         if step.completedSets >= step.plannedSetCount {
             completeActiveWorkoutStep(step, at: date)
+            if session.currentStep != nil, let rest = step.plannedRestSeconds, rest > 0 {
+                startRestTimer(for: session, seconds: rest, at: date)
+            } else {
+                clearRestTimer(for: session)
+            }
             return true
         }
 
@@ -344,10 +353,22 @@ extension HealthDataRepository {
         seconds: Int,
         at date: Date = .now
     ) {
-        let duration = max(seconds, 1)
+        guard session.status == .inProgress else { return }
+        let duration = min(max(seconds, 1), 3600)
         session.restStartedAt = date
         session.restDurationSeconds = duration
         session.restEndsAt = date.addingTimeInterval(TimeInterval(duration))
+        session.updatedAt = date
+        persistActiveWorkoutChanges()
+    }
+
+    /// Adjust the remaining interval without resetting elapsed rest.
+    func adjustRestTimer(for session: ActiveWorkoutSession, by seconds: Int, at date: Date = .now) {
+        guard session.status == .inProgress, let remaining = session.remainingRestSeconds(at: date) else { return }
+        let adjusted = min(max(remaining + min(max(seconds, -3600), 3600), 0), 3600)
+        let elapsed = max((session.restDurationSeconds ?? remaining) - remaining, 0)
+        session.restDurationSeconds = max(elapsed + adjusted, 1)
+        session.restEndsAt = date.addingTimeInterval(TimeInterval(adjusted))
         session.updatedAt = date
         persistActiveWorkoutChanges()
     }
@@ -396,19 +417,33 @@ extension HealthDataRepository {
 
     private func executionSets(from session: ActiveWorkoutSession) -> [ExerciseSet] {
         var result: [ExerciseSet] = []
-        for step in session.orderedSteps where step.status == .completed {
-            guard let reps = step.actualReps ?? step.plannedReps, reps >= 0 else { continue }
-            let setCount = max(step.completedSets, 1)
-            for _ in 0..<setCount {
-                result.append(
-                    ExerciseSet(
-                        exerciseName: step.title,
-                        exerciseIDSnapshot: step.exerciseIDSnapshot,
-                        reps: reps,
-                        weightKilograms: step.actualWeightKilograms ?? step.plannedWeightKilograms,
+        for step in session.orderedSteps {
+            let snapshots = step.recordedSets
+            if !snapshots.isEmpty {
+                // Include sets actually recorded even if the remaining sets
+                // were skipped or the workout was finished before this step.
+                for snapshot in snapshots where snapshot.reps != nil {
+                    guard let reps = snapshot.reps, reps >= 0 else { continue }
+                    let record = ExerciseSet(
+                        exerciseName: step.title, exerciseIDSnapshot: step.exerciseIDSnapshot,
+                        reps: reps, weightKilograms: snapshot.weight, order: result.count
+                    )
+                    record.individuallyRecorded = snapshot.individuallyRecorded
+                    result.append(record)
+                }
+            } else if step.status == .completed {
+                // Compatibility with pre-snapshot executions and whole-step
+                // confirmation. Never count these as precise individual sets.
+                guard let reps = step.actualReps ?? step.plannedReps, reps >= 0 else { continue }
+                for _ in 0..<max(step.completedSets, 1) {
+                    let record = ExerciseSet(
+                        exerciseName: step.title, exerciseIDSnapshot: step.exerciseIDSnapshot,
+                        reps: reps, weightKilograms: step.actualWeightKilograms ?? step.plannedWeightKilograms,
                         order: result.count
                     )
-                )
+                    record.individuallyRecorded = false
+                    result.append(record)
+                }
             }
         }
         return result

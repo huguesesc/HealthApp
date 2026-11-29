@@ -5,8 +5,8 @@ import SwiftData
 // MARK: - Proposals (pending writes awaiting user confirmation)
 
 /// One per-food row of the model's portion assumptions, shown on the meal card so
-/// the user can catch bad gram guesses before saving. Display-only: the stored
-/// `Meal` keeps totals + raw text.
+/// the user can catch bad gram guesses before saving. Confirmed proposals
+/// preserve their original portion assumptions in the saved meal.
 struct MealItemBreakdown: Codable, Equatable {
     var food: String
     var quantity: String?
@@ -425,6 +425,11 @@ final class ChatEngine {
 
         switch proposal.kind {
         case .meal(let meal):
+            guard !meal.description.trimmed.isEmpty,
+                  NellMealRepeatDraft.validNutrition(calories: meal.calories, grams: [meal.proteinGrams, meal.carbsGrams, meal.fatGrams]) else {
+                errorMessage = "This meal draft contains invalid nutrition values. Please enter or estimate it again."
+                return
+            }
             let record = Meal(rawText: meal.description)
             record.calories = meal.calories
             record.proteinGrams = meal.proteinGrams
@@ -432,8 +437,18 @@ final class ChatEngine {
             record.fatGrams = meal.fatGrams
             record.confidence = Self.confidenceValue(meal.confidence)
             record.uncertaintyNote = "Estimated by the assistant from: \"\(meal.description)\""
-            repo.addMeal(record)
-            refreshesDailyRollup = true
+            if let items = meal.items, !items.isEmpty,
+               let data = try? JSONEncoder().encode(items) {
+                record.itemBreakdownJSON = String(decoding: data, as: UTF8.self)
+            }
+            do {
+                try repo.addMealChecked(record)
+                errorMessage = nil
+                refreshesDailyRollup = true
+            } catch {
+                errorMessage = "Could not save this meal. Your proposal is still available to retry."
+                return
+            }
 
         case .workout(let workout):
             let session = WorkoutSession(
@@ -562,7 +577,10 @@ final class ChatEngine {
 
     When the user describes food they ate, call propose_meal. Always fill the `items` \
     array with your per-food portion assumptions (grams and per-item macros) so the \
-    user can verify your guesses, plus estimated totals and a confidence level. When \
+    user can verify your guesses, plus estimated totals and a confidence level. Prefer \
+    explicitly stated weights and distinguish raw from cooked food, serving size, oil, \
+    sauces, and drinks. Ask a short portion clarification when ambiguity materially \
+    changes the estimate, or clearly label assumed amounts in the draft. When \
     they describe a workout they already completed, call propose_workout with structured \
     sets. These tools only DRAFT cards that the user must confirm — never claim something \
     is already saved or logged.
@@ -582,6 +600,16 @@ final class ChatEngine {
     treatment or rehabilitation, claim an exercise is medically safe, or override clinician \
     guidance. Prefer neutral adjustments such as reduced load, stable support, shorter range, \
     lower volume, or an alternative movement when appropriate.
+
+    Optional sex and approximate age are user-confirmed context, not assumptions about \
+    strength, fitness, gender, fertility, or health status. Individual goals, capabilities, \
+    reported symptoms, and preferences take precedence. Never infer a menstrual cycle, \
+    pregnancy, menopause, or energy requirements from these fields. Do not provide \
+    fertility or contraception predictions. Cycle records are not exposed by tools.
+
+    Meal totals cover recorded values only. The calorieRecordsCount field indicates \
+    how many logged meals have calorie values; do not infer unlogged intake, \
+    calorie deficits, or goal adherence from incomplete records.
 
     To answer questions about how the user has been doing, call get_recent_summaries. Use \
     get_workout_plans when they ask about an existing saved plan. Keep replies concise; a \

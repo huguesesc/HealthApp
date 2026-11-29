@@ -31,6 +31,10 @@ struct HealthProfileSnapshot: Codable, Equatable {
     var generalPreferences: String?
     var considerations: [HealthConsiderationSnapshot]
     var bodyMetricTrend: BodyMetricTrendSnapshot?
+    // Sent only after an explicit, separate opt-in. Cycle logs are never part of
+    // the assistant snapshot. Optional defaults preserve existing callers.
+    var sexForHealthContext: String? = nil
+    var approximateAge: Int? = nil
 }
 
 struct EquipmentSnapshot: Codable, Equatable {
@@ -224,7 +228,11 @@ extension HealthDataRepository {
             preferredSessionMinutes: profile.preferredSessionMinutes,
             generalPreferences: profile.generalPreferences,
             considerations: considerationSnapshots,
-            bodyMetricTrend: bodyMetricTrendSnapshot()
+            bodyMetricTrend: bodyMetricTrendSnapshot(),
+            sexForHealthContext: profile.sharePersonalHealthContext == true
+                ? profile.sexForHealth.shareableValue : nil,
+            approximateAge: profile.sharePersonalHealthContext == true
+                ? NellPersonalHealthDraft.approximateAge(birthYear: profile.birthYear) : nil
         )
     }
 

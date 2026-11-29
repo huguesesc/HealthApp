@@ -6,8 +6,17 @@ import UIKit
 enum Theme {
     enum ColorToken {
         static let brandPrimary = dynamic(light: 0x2E5C47, dark: 0x8FB39B)
+        // Subtle gradient endpoints extend the existing palette rather than
+        // changing the semantic colours used by text, icons or controls.
+        static let brandPrimaryHighlight = dynamic(light: 0x396B51, dark: 0xB0CEB5)
+        static let backgroundGlow = dynamic(light: 0xEDF1E7, dark: 0x192A21)
+        static let surfaceHighlight = dynamic(light: 0xFFFFFF, dark: 0x1D2B23)
+        static let surfaceGradientEnd = dynamic(light: 0xF9F7F2, dark: 0x18231D)
         static let brandPrimaryPressed = dynamic(light: 0x1F3A2E, dark: 0x6A8F72)
         static let brandSecondary = dynamic(light: 0xE6C07A, dark: 0xE6C07A)
+        static let onBrandPrimary = dynamic(light: 0xFFFFFF, dark: 0x0E1511)
+        static let onDestructive = dynamic(light: 0xFFFFFF, dark: 0x0E1511)
+        static let amberInk = dynamic(light: 0x886020, dark: 0xE6C07A)
         static let nutrition = dynamic(light: 0x557F60, dark: 0x8EAE82)
         static let training = dynamic(light: 0xA9552C, dark: 0xD98A58)
         static let sleep = dynamic(light: 0x5D5A8E, dark: 0x9A95C6)
@@ -20,7 +29,7 @@ enum Theme {
         static let border = dynamic(light: 0xD8D2C7, dark: 0x314238)
         static let textPrimary = dynamic(light: 0x16231C, dark: 0xF7F3EC)
         static let textSecondary = dynamic(light: 0x4F5C55, dark: 0xC7D0CA)
-        static let textTertiary = dynamic(light: 0x7B857F, dark: 0x8F9B94)
+        static let textTertiary = dynamic(light: 0x626F66, dark: 0xA2ADA6)
 
         private static func dynamic(light: UInt32, dark: UInt32) -> Color {
             Color(uiColor: UIColor { traits in
@@ -29,18 +38,76 @@ enum Theme {
         }
     }
 
+    /// Decorative, static gradients shared by the current Nell UI. The
+    /// original solid tokens remain available for native forms, semantic
+    /// indicators and pressed/disabled states.
+    enum GradientToken {
+        static var screen: LinearGradient {
+            LinearGradient(
+                stops: [
+                    .init(color: ColorToken.backgroundGlow, location: 0),
+                    .init(color: ColorToken.backgroundPrimary, location: 0.78),
+                    .init(color: ColorToken.backgroundPrimary, location: 1)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static var grouped: LinearGradient {
+            LinearGradient(
+                colors: [ColorToken.backgroundGlow, ColorToken.backgroundSecondary],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static var surface: LinearGradient {
+            LinearGradient(
+                colors: [ColorToken.surfaceHighlight, ColorToken.surfaceGradientEnd],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static func featuredTint(_ tint: Color) -> LinearGradient {
+            // Composited over the opaque card surface. Keep semantic tint
+            // recognizable without making the card a saturated colour block.
+            LinearGradient(
+                colors: [tint.opacity(0.14), tint.opacity(0.035)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static func primary(pressed: Bool = false, enabled: Bool = true) -> LinearGradient {
+            let colors: [Color]
+            if !enabled {
+                let disabled = ColorToken.brandPrimary.opacity(Opacity.disabled)
+                colors = [disabled, disabled]
+            } else if pressed {
+                colors = [ColorToken.brandPrimaryPressed, ColorToken.brandPrimaryPressed]
+            } else {
+                // Both endpoints retain WCAG AA normal-text contrast with
+                // the existing adaptive onBrandPrimary foreground.
+                colors = [ColorToken.brandPrimaryHighlight, ColorToken.brandPrimary]
+            }
+            return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+
     enum FontToken {
-        static let largeScreenTitle = Font.system(size: 34, weight: .bold)
-        static let navigationTitle = Font.system(size: 28, weight: .semibold)
-        static let sectionTitle = Font.system(size: 22, weight: .semibold)
-        static let cardTitle = Font.system(size: 17, weight: .semibold)
-        static let body = Font.system(size: 17, weight: .regular)
-        static let secondaryBody = Font.system(size: 15, weight: .regular)
-        static let caption = Font.system(size: 12, weight: .medium)
-        static let metric = Font.system(size: 32, weight: .semibold, design: .rounded).monospacedDigit()
-        static let button = Font.system(size: 17, weight: .semibold)
-        static let tabLabel = Font.system(size: 10, weight: .medium)
-        static let coachResponse = Font.system(size: 17, weight: .regular)
+        static let largeScreenTitle = Font.largeTitle.weight(.bold)
+        static let navigationTitle = Font.title.weight(.semibold)
+        static let sectionTitle = Font.title2.weight(.semibold)
+        static let cardTitle = Font.headline
+        static let body = Font.body
+        static let secondaryBody = Font.subheadline
+        static let caption = Font.caption.weight(.medium)
+        static let metric = Font.system(.largeTitle, design: .rounded).weight(.semibold).monospacedDigit()
+        static let button = Font.headline
+        static let tabLabel = Font.caption2.weight(.medium)
+        static let coachResponse = Font.body
     }
 
     enum Spacing {
@@ -121,7 +188,7 @@ struct CardBackground: ViewModifier {
             .padding(Theme.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Theme.ColorToken.surfacePrimary,
+                Theme.GradientToken.surface,
                 in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
             )
             .overlay {

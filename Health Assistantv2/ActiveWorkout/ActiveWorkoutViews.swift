@@ -130,10 +130,16 @@ struct ActiveWorkoutView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var session: ActiveWorkoutSession
+    // Optional presentation supplied by Nell; legacy launch paths keep working.
+    var movementGuide: AnyView? = nil
 
     @State private var showingFinish = false
     @State private var showingAbandonConfirmation = false
+    @State private var showingMusic = false
+    @State private var showingLiveActivitySettings = false
     @State private var adjustmentStep: ActiveWorkoutStep?
+    @State private var previousPerformance: NellExercisePerformanceSession?
+    @State private var previousStepID: UUID?
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
@@ -155,10 +161,15 @@ struct ActiveWorkoutView: View {
                         }
 
                         if let step = session.currentStep {
+                            if let movementGuide {
+                                movementGuide
+                            }
+
                             ActiveWorkoutStepCard(
                                 session: session,
                                 step: step,
-                                now: timeline.date
+                                now: timeline.date,
+                                previous: previousStepID == step.id ? previousPerformance : nil
                             )
 
                             MovementFeedbackStepSummaryView(stepID: step.id)
@@ -182,14 +193,36 @@ struct ActiveWorkoutView: View {
                 .padding()
                 .padding(.bottom, 24)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Theme.GradientToken.screen)
         }
         .navigationTitle(session.titleSnapshot)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: session.currentStep?.id) {
+            previousPerformance = nil
+            previousStepID = nil
+            guard let step = session.currentStep, step.type.supportsReps else { return }
+            let id = step.id
+            let results = await NellExercisePerformance.load(
+                title: step.title, exerciseID: step.exerciseIDSnapshot,
+                before: session.startedAt, repository: repo
+            )
+            guard !Task.isCancelled, session.currentStep?.id == id else { return }
+            previousPerformance = results.first
+            previousStepID = id
+        }
         .toolbar { toolbarContent }
         .sheet(isPresented: $showingFinish) {
             NavigationStack {
                 ActiveWorkoutCompletionView(session: session)
+            }
+        }
+        .sheet(isPresented: $showingMusic) {
+            NavigationStack { NellWorkoutMusicView() }
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showingLiveActivitySettings) {
+            NavigationStack {
+                NellWorkoutActivitySettingsView()
             }
         }
         .sheet(item: $adjustmentStep) { step in
@@ -234,6 +267,16 @@ struct ActiveWorkoutView: View {
         if session.status == .inProgress || session.status == .paused {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
+                    Button {
+                        showingLiveActivitySettings = true
+                    } label: {
+                        Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
+                    }
+                    Button {
+                        showingMusic = true
+                    } label: {
+                        Label("Music controls", systemImage: "music.note")
+                    }
                     Button("End workout early", role: .destructive) {
                         showingAbandonConfirmation = true
                     }
@@ -253,19 +296,21 @@ struct ActiveWorkoutView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.moss)
                     Text(activeClockLabel(session.elapsedSeconds(at: now)))
-                        .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(Theme.FontToken.metric)
+                        .foregroundStyle(NellPalette.textPrimary)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Elapsed \(activeClockLabel(session.elapsedSeconds(at: now))), \(session.status.displayName.lowercased())")
                 Spacer()
                 Text(stepProgressText)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
 
             ProgressView(value: session.progressFraction)
                 .tint(Theme.evergreen)
                 .accessibilityLabel("Workout progress")
+                .accessibilityIdentifier("active.progress")
                 .accessibilityValue("\(Int(session.progressFraction * 100)) percent, \(stepProgressText)")
 
             HStack(spacing: 12) {
@@ -278,6 +323,29 @@ struct ActiveWorkoutView: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+
+            if session.status == .inProgress || session.status == .paused {
+                HStack(spacing: Theme.Spacing.md) {
+                    Button {
+                        showingMusic = true
+                    } label: {
+                        Label("Music", systemImage: "music.note")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("active.music")
+                    Button {
+                        showingLiveActivitySettings = true
+                    } label: {
+                        Label("Lock Screen", systemImage: "lock.rectangle")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("active.liveActivity")
+                    Spacer(minLength: 0)
+                }
+                .font(Theme.FontToken.secondaryBody.weight(.medium))
+                .foregroundStyle(NellPalette.primary)
+                .buttonStyle(.plain)
+            }
         }
         .card()
     }
@@ -313,9 +381,9 @@ struct ActiveWorkoutView: View {
         let remaining = session.remainingRestSeconds(at: now) ?? 0
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(remaining > 0 ? "Rest" : "Rest complete", systemImage: "pause.circle")
+                Label(session.status == .paused ? "Rest paused" : (remaining > 0 ? "Rest" : "Rest complete"), systemImage: "pause.circle")
                     .font(.headline)
-                    .foregroundStyle(Theme.honey)
+                    .foregroundStyle(NellPalette.amberInk)
                 Spacer()
                 Text(activeClockLabel(remaining))
                     .font(.title2.monospacedDigit().weight(.semibold))
@@ -325,12 +393,25 @@ struct ActiveWorkoutView: View {
                 value: Double(max((session.restDurationSeconds ?? 1) - remaining, 0)),
                 total: Double(max(session.restDurationSeconds ?? 1, 1))
             )
-            .tint(Theme.honey)
+            .tint(NellPalette.amberInk)
+            .accessibilityLabel("Rest countdown")
+            .accessibilityValue(activeClockLabel(remaining))
+            .accessibilityIdentifier("active.rest")
 
-            Button(remaining > 0 ? "Skip rest" : "Continue") {
-                repo.clearRestTimer(for: session)
+            HStack {
+                Button("-15 sec") { repo.adjustRestTimer(for: session, by: -15, at: now) }
+                    .buttonStyle(.bordered)
+                    .disabled(remaining == 0 || session.status != .inProgress)
+                Button("+15 sec") { repo.adjustRestTimer(for: session, by: 15, at: now) }
+                    .buttonStyle(.bordered)
+                    .disabled(session.status != .inProgress)
+                Spacer()
+                Button(remaining > 0 ? "Skip rest" : "Continue") {
+                    repo.clearRestTimer(for: session)
+                }
+                .buttonStyle(.bordered)
+                .disabled(session.status != .inProgress)
             }
-            .buttonStyle(.bordered)
         }
         .card()
     }
@@ -416,6 +497,7 @@ private struct ActiveWorkoutStepCard: View {
     let session: ActiveWorkoutSession
     @Bindable var step: ActiveWorkoutStep
     let now: Date
+    let previous: NellExercisePerformanceSession?
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
     private var isInteractive: Bool { session.status == .inProgress }
@@ -523,6 +605,7 @@ private struct ActiveWorkoutStepCard: View {
             }
 
             if step.type.supportsReps {
+                previousSetCard
                 Stepper(
                     "Reps: \(actualRepsBinding.wrappedValue)",
                     value: actualRepsBinding,
@@ -549,10 +632,83 @@ private struct ActiveWorkoutStepCard: View {
                 Label("Complete set", systemImage: "checkmark")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.evergreen)
-            .disabled(!isInteractive)
+            .buttonStyle(.nellPrimary)
+            .disabled(!isInteractive || step.completedSets >= step.plannedSetCount)
+            .accessibilityIdentifier("active.complete.set")
+
+            if !step.recordedSets.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Recorded this session").font(.caption.weight(.semibold))
+                    ForEach(step.recordedSets.filter(\.individuallyRecorded), id: \.ordinal) { set in
+                        HStack {
+                            Text("Set \(set.ordinal)")
+                            Spacer()
+                            Text(NellExercisePerformance.setLabel(reps: set.reps, weight: set.weight))
+                        }
+                        .font(Theme.FontToken.secondaryBody)
+                        .foregroundStyle(NellPalette.textSecondary)
+                    }
+                }
+            }
         }
+    }
+
+    @ViewBuilder
+    private var previousSetCard: some View {
+        let ordinal = step.completedSets + 1
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack {
+                Text("Previous performance")
+                    .font(Theme.FontToken.secondaryBody.weight(.semibold))
+                Spacer()
+                NavigationLink {
+                    NellExerciseHistoryView(title: step.title, exerciseID: step.exerciseIDSnapshot)
+                } label: {
+                    Label("History", systemImage: "chart.line.uptrend.xyaxis")
+                        .font(Theme.FontToken.caption)
+                }
+                .accessibilityIdentifier("active.exercise.history")
+            }
+            if let previous {
+                Text(previous.date, format: .dateTime.month(.abbreviated).day().year())
+                    .font(Theme.FontToken.caption)
+                    .foregroundStyle(NellPalette.textSecondary)
+                if let set = previous.sets.first(where: { $0.ordinal == ordinal }) {
+                    HStack {
+                        Text(NellExercisePerformance.setLabel(reps: set.reps, weight: set.weight))
+                            .font(Theme.FontToken.cardTitle)
+                            .accessibilityIdentifier("active.previous.set")
+                        Spacer()
+                        Button("Use values") {
+                            if let reps = set.reps { step.actualReps = min(max(reps, 0), 200) }
+                            if step.type.supportsLoad, let weight = set.weight {
+                                step.actualWeightKilograms = min(max(weight, 0), 500)
+                            }
+                            repo.activeWorkoutStepDidChange(step)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!isInteractive || set.individuallyRecorded == false ||
+                                  (set.reps.map { !(0...200).contains($0) } ?? false) ||
+                                  (set.weight.map { !((0...500).contains($0)) } ?? false))
+                    }
+                    if set.individuallyRecorded != true {
+                        Text("Older record — individual set accuracy is not confirmed.")
+                            .font(Theme.FontToken.caption)
+                            .foregroundStyle(NellPalette.textSecondary)
+                    }
+                } else {
+                    Text("No recorded value for set \(ordinal).")
+                        .font(Theme.FontToken.caption)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+            } else {
+                Text("No matching previous workout recorded.")
+                    .font(Theme.FontToken.caption)
+                    .foregroundStyle(NellPalette.textSecondary)
+            }
+        }
+        .padding(Theme.Spacing.sm)
+        .background(NellPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
     }
 
     private var timerControls: some View {
