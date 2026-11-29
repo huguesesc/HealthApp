@@ -103,7 +103,7 @@ struct NellProfilePreferencesView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Personalisation")
     }
 }
@@ -143,7 +143,7 @@ struct NellAppearanceSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Appearance")
     }
 }
@@ -172,7 +172,7 @@ struct NellPrivacySettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Privacy and Safety")
     }
 }

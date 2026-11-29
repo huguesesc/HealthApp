@@ -6,6 +6,12 @@ import UIKit
 enum Theme {
     enum ColorToken {
         static let brandPrimary = dynamic(light: 0x2E5C47, dark: 0x8FB39B)
+        // Subtle gradient endpoints extend the existing palette rather than
+        // changing the semantic colours used by text, icons or controls.
+        static let brandPrimaryHighlight = dynamic(light: 0x396B51, dark: 0xB0CEB5)
+        static let backgroundGlow = dynamic(light: 0xEDF1E7, dark: 0x192A21)
+        static let surfaceHighlight = dynamic(light: 0xFFFFFF, dark: 0x1D2B23)
+        static let surfaceGradientEnd = dynamic(light: 0xF9F7F2, dark: 0x18231D)
         static let brandPrimaryPressed = dynamic(light: 0x1F3A2E, dark: 0x6A8F72)
         static let brandSecondary = dynamic(light: 0xE6C07A, dark: 0xE6C07A)
         static let onBrandPrimary = dynamic(light: 0xFFFFFF, dark: 0x0E1511)
@@ -29,6 +35,64 @@ enum Theme {
             Color(uiColor: UIColor { traits in
                 UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
             })
+        }
+    }
+
+    /// Decorative, static gradients shared by the current Nell UI. The
+    /// original solid tokens remain available for native forms, semantic
+    /// indicators and pressed/disabled states.
+    enum GradientToken {
+        static var screen: LinearGradient {
+            LinearGradient(
+                stops: [
+                    .init(color: ColorToken.backgroundGlow, location: 0),
+                    .init(color: ColorToken.backgroundPrimary, location: 0.78),
+                    .init(color: ColorToken.backgroundPrimary, location: 1)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static var grouped: LinearGradient {
+            LinearGradient(
+                colors: [ColorToken.backgroundGlow, ColorToken.backgroundSecondary],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static var surface: LinearGradient {
+            LinearGradient(
+                colors: [ColorToken.surfaceHighlight, ColorToken.surfaceGradientEnd],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static func featuredTint(_ tint: Color) -> LinearGradient {
+            // Composited over the opaque card surface. Keep semantic tint
+            // recognizable without making the card a saturated colour block.
+            LinearGradient(
+                colors: [tint.opacity(0.14), tint.opacity(0.035)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        static func primary(pressed: Bool = false, enabled: Bool = true) -> LinearGradient {
+            let colors: [Color]
+            if !enabled {
+                let disabled = ColorToken.brandPrimary.opacity(Opacity.disabled)
+                colors = [disabled, disabled]
+            } else if pressed {
+                colors = [ColorToken.brandPrimaryPressed, ColorToken.brandPrimaryPressed]
+            } else {
+                // Both endpoints retain WCAG AA normal-text contrast with
+                // the existing adaptive onBrandPrimary foreground.
+                colors = [ColorToken.brandPrimaryHighlight, ColorToken.brandPrimary]
+            }
+            return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 
@@ -124,7 +188,7 @@ struct CardBackground: ViewModifier {
             .padding(Theme.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Theme.ColorToken.surfacePrimary,
+                Theme.GradientToken.surface,
                 in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
             )
             .overlay {

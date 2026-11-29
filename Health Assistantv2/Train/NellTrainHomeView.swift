@@ -99,7 +99,7 @@ struct NellTrainHomeView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: NellLayout.primaryButtonHeight)
                         .background(
-                            NellPalette.primary,
+                            Theme.GradientToken.primary(),
                             in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
                         )
                 }

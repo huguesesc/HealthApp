@@ -21,7 +21,7 @@ struct NellScreen<Content: View>: View {
             .padding(.top, Theme.Spacing.sm)
             .padding(.bottom, Theme.Size.tabBarHeight + Theme.Spacing.xl)
         }
-        .background(NellPalette.background)
+        .background(Theme.GradientToken.screen)
     }
 }
 
@@ -42,7 +42,7 @@ struct NellCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                NellPalette.surface,
+                Theme.GradientToken.surface,
                 in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
             )
             .overlay {
@@ -70,8 +70,8 @@ struct NellFeaturedCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack {
-                    NellPalette.surface
-                    tint.opacity(Theme.Opacity.subtleTint)
+                    Theme.GradientToken.surface
+                    Theme.GradientToken.featuredTint(tint)
                 }
                 .clipShape(
                     RoundedRectangle(
@@ -156,7 +156,7 @@ struct NellMetricTile: View {
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
         .background(
-            NellPalette.surface,
+            Theme.GradientToken.surface,
             in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
         )
         .overlay {

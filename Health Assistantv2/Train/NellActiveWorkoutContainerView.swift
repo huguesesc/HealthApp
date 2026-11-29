@@ -46,7 +46,7 @@ struct NellActiveWorkoutContainerView: View {
                     .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .background(NellPalette.background)
+        .background(Theme.GradientToken.screen)
         .animation(reduceMotion ? nil : .easeInOut(duration: Theme.Motion.tabTransition), value: isComplete)
         .toolbar(.hidden, for: .tabBar)
         .onAppear { workoutFocus.wrappedValue = true }
@@ -148,7 +148,7 @@ struct NellActiveWorkoutContainerView: View {
 
     private var completionOverlay: some View {
         ZStack {
-            NellPalette.background
+            Theme.GradientToken.screen
                 .ignoresSafeArea()
 
             ScrollView {
@@ -250,7 +250,7 @@ struct NellActiveWorkoutLauncherView: View {
                 .task { prepare() }
             }
         }
-        .background(NellPalette.background)
+        .background(Theme.GradientToken.screen)
     }
 
     private func prepare() {

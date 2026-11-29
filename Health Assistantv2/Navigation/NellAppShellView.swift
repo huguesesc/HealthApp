@@ -13,7 +13,7 @@ struct NellAppShellView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            NellPalette.background
+            Theme.GradientToken.screen
                 .ignoresSafeArea()
 
             selectedContent
@@ -51,7 +51,7 @@ struct NellAppShellView: View {
                 NellLogSheetView()
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
-                    .presentationBackground(NellPalette.groupedBackground)
+                    .presentationBackground(Theme.GradientToken.grouped)
             }
         }
     }

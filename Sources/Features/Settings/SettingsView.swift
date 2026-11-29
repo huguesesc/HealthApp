@@ -34,7 +34,7 @@ struct SettingsView: View {
             privacySection
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Settings")
     }
 

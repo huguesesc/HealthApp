@@ -58,7 +58,7 @@ struct NellNutritionView: View {
                 Label("Log Meal", systemImage: "plus")
                     .labelStyle(.iconOnly)
                     .frame(width: NellLayout.minimumTouchTarget, height: NellLayout.minimumTouchTarget)
-                    .background(NellPalette.primary, in: Circle())
+                    .background(Theme.GradientToken.primary(), in: Circle())
                     .foregroundStyle(NellPalette.onPrimary)
             }
             .accessibilityLabel("Log a meal")

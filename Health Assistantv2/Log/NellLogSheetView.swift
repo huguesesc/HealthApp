@@ -30,7 +30,7 @@ struct NellLogSheetView: View {
                 }
                 .padding(NellLayout.screenPadding)
             }
-            .background(NellPalette.groupedBackground)
+            .background(Theme.GradientToken.grouped)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
@@ -102,8 +102,8 @@ struct NellLogSheetView: View {
             .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
             .background(
                 selectedCategory == category
-                    ? category.tint.opacity(0.12)
-                    : NellPalette.surface,
+                    ? AnyShapeStyle(category.tint.opacity(0.12))
+                    : AnyShapeStyle(Theme.GradientToken.surface),
                 in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
             )
             .overlay {

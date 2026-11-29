@@ -63,7 +63,7 @@ struct ChatView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
             }
-            .background(NellPalette.background)
+            .background(Theme.GradientToken.screen)
             .task {
                 if !engine.items.isEmpty {
                     await Task.yield()
@@ -92,7 +92,7 @@ struct ChatView: View {
                 Text(text)
                     .padding(.vertical, 10)
                     .padding(.horizontal, 14)
-                    .background(Theme.evergreen, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Theme.GradientToken.primary(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .foregroundStyle(NellPalette.onPrimary)
             }
         case .assistant(_, let text):

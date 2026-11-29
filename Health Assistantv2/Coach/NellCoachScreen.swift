@@ -12,7 +12,7 @@ struct NellCoachScreen: View {
                 .padding(.bottom, Theme.Size.tabBarHeight + Theme.Spacing.sm)
                 .toolbar(.hidden, for: .navigationBar)
         }
-        .background(NellPalette.background)
+        .background(Theme.GradientToken.screen)
     }
 
     private var coachHeader: some View {

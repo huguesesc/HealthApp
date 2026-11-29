@@ -381,7 +381,7 @@ private struct NellCycleEditor: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Cycle day")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

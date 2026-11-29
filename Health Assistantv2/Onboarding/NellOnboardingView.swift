@@ -60,7 +60,7 @@ struct NellOnboardingView: View {
 
             onboardingControls
         }
-        .background(NellPalette.background.ignoresSafeArea())
+        .background(Theme.GradientToken.screen.ignoresSafeArea())
         .interactiveDismissDisabled()
         .onAppear(perform: loadStoredProfile)
     }

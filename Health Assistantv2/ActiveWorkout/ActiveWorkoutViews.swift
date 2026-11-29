@@ -193,7 +193,7 @@ struct ActiveWorkoutView: View {
                 .padding()
                 .padding(.bottom, 24)
             }
-            .background(NellPalette.background)
+            .background(Theme.GradientToken.screen)
         }
         .navigationTitle(session.titleSnapshot)
         .navigationBarTitleDisplayMode(.inline)

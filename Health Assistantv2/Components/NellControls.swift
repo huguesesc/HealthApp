@@ -13,11 +13,10 @@ struct NellPrimaryButtonStyle: ButtonStyle {
             .frame(minHeight: NellLayout.primaryButtonHeight)
             .padding(.horizontal, Theme.Spacing.md)
             .background(
-                isEnabled
-                    ? (configuration.isPressed
-                        ? Theme.ColorToken.brandPrimaryPressed
-                        : Theme.ColorToken.brandPrimary)
-                    : Theme.ColorToken.brandPrimary.opacity(Theme.Opacity.disabled),
+                Theme.GradientToken.primary(
+                    pressed: configuration.isPressed,
+                    enabled: isEnabled
+                ),
                 in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
             )
             .scaleEffect(reduceMotion || !configuration.isPressed
