@@ -68,7 +68,9 @@ struct NellProviderAIClient: AIClient {
     }
 
     func chat(_ turns: [ChatTurn], tools: [ChatToolDef], system: String) async throws -> ChatReply {
-        let allowedTools = transport.grant.savedContext ? tools : tools.filter { !$0.name.hasPrefix("get_") }
+        let allowedTools = transport.grant.savedContext ? tools : tools.filter {
+            !$0.name.hasPrefix("get_") && $0.name != "propose_workout_plan"
+        }
         return try await transport.send(model: chatModel, maxTokens: 2048, operation: .coach,
             system: system, turns: turns, tools: allowedTools)
     }

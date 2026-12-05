@@ -156,13 +156,20 @@ struct NellPrivacySettingsView: View {
                 Label("Connected service keys are stored in the device Keychain.", systemImage: "key.horizontal")
             }
 
+            Section("Connected AI") {
+                Text("Offline mode never sends model requests. Connecting an AI provider requires separate permission for messages and optional saved context, including health, nutrition, training, profile notes and compact Apple Health summaries.")
+                Text("Direct provider keys are a development-only experiment. Provider policies govern retention of transmitted data; disconnecting cannot recall information already sent.")
+                NavigationLink("Manage AI permissions") { NellAIConnectionView() }
+                NavigationLink("View local usage estimates") { NellAIUsageView() }
+            }
+
             Section("Sensitive personal information") {
-                Text("Sex and approximate age are shared with the connected AI service only if you enable that option. Turning it off stops future profile reads from including these fields; previously shared messages may remain in the conversation or service records.")
+                Text("Sex and approximate age require both saved-context permission for the active provider and the separate personal-health sharing option. Turning it off stops future profile reads from including these fields; previously shared messages may remain in the conversation or service records.")
                 Text("Cycle records remain in Nell's local database and are not automatically sent to the Coach. Turning off tracking hides its daily shortcuts; you can review or delete past records in Personalisation.")
             }
 
             Section("Apple Health") {
-                Text("Apple Health access is optional. Nell requests permission through iOS and uses compact summaries for the daily overview and Coach context.")
+                Text("Apple Health access is optional. Nell requests permission through iOS. The daily overview is local; sending compact summaries to Coach requires separate AI context permission.")
                 Text("Permissions can be changed at any time in the Health app or iPhone Settings.")
             }
 

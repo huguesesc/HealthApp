@@ -342,7 +342,7 @@ private struct IntegrationsOnboardingPage: View {
 
                 IntegrationExplanationCard(
                     title: "Coach connection",
-                    detail: "Add your own supported AI service key to use connected Coach responses. Keys stay in the device Keychain.",
+                    detail: "Manual tracking works offline. See Settings → AI connection for provider setup, consent and usage controls.",
                     symbol: "key.horizontal"
                 )
 

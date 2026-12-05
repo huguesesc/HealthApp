@@ -25,6 +25,7 @@ enum APIKeyStore {
         guard validKey(key) else { throw AIClientError.invalidCredential }
         // Update rather than delete first, so a failed replacement retains the
         // previous credential. Revoke the current grant before replacing.
+        if NellAIConnection.consent()?.provider == provider { NellAIConnection.disconnect() }
         let q = query(provider)
         let attributes: [String: Any] = [
             kSecValueData as String: Data(key.utf8),
@@ -48,8 +49,7 @@ enum APIKeyStore {
 
     /// Compatibility for existing feature availability checks; no grant = no AI.
     static func read() -> String? {
-        guard NellAIProvider.directDeveloperAccess,
-              let grant = NellAIConnection.consent() else { return nil }
+        guard let grant = NellAIConnection.active else { return nil }
         return read(provider: grant.provider)
     }
 

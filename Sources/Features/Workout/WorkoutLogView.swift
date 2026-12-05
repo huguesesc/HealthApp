@@ -146,7 +146,7 @@ private struct WorkoutEntryForm: View {
                                 }
                             }
                             .buttonStyle(.nellPrimary)
-                            .disabled(freeformText.trimmed.isEmpty || isParsing)
+                            .disabled(freeformText.trimmed.isEmpty || isParsing || !hasKey)
 
                             if !hasKey {
                                 Text("Manual logging works without a Coach connection.")
@@ -259,7 +259,7 @@ private struct WorkoutEntryForm: View {
     private func parseWithAI() {
         parseError = nil
         guard hasKey else {
-            parseError = "No Claude API key is saved. Review Coach connection in Settings."
+            parseError = "AI is offline. Review AI connection in Settings."
             return
         }
 

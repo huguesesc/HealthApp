@@ -65,6 +65,7 @@ struct NellAIConsent: Codable, Equatable {
     let revision: UUID
     let savedContext: Bool
     let version: Int
+    var paidGeminiProject: Bool = false
 }
 
 /// Only non-secret consent/preferences are stored here. Existing API keys do
@@ -77,14 +78,17 @@ enum NellAIConnection {
     static func consent(defaults: UserDefaults = .standard) -> NellAIConsent? {
         guard let data = defaults.data(forKey: consentKey),
               let grant = try? JSONDecoder().decode(NellAIConsent.self, from: data),
-              grant.version == 1 else { return nil }
+              grant.version == 1,
+              grant.provider != .gemini || grant.paidGeminiProject else { return nil }
         return grant
     }
 
-    static func authorize(_ provider: NellAIProvider, savedContext: Bool,
+    static func authorize(_ provider: NellAIProvider, savedContext: Bool, paidGeminiProject: Bool = false,
                           defaults: UserDefaults = .standard) throws {
         guard NellAIProvider.directDeveloperAccess else { throw AIClientError.developmentOnly }
-        let grant = NellAIConsent(provider: provider, revision: UUID(), savedContext: savedContext, version: 1)
+        guard provider != .gemini || paidGeminiProject else { throw AIClientError.contextNotAuthorized }
+        let grant = NellAIConsent(provider: provider, revision: UUID(), savedContext: savedContext, version: 1,
+                                  paidGeminiProject: paidGeminiProject)
         defaults.set(try JSONEncoder().encode(grant), forKey: consentKey)
     }
 
@@ -93,6 +97,9 @@ enum NellAIConnection {
     }
 
     static var active: NellAIConsent? {
+        #if DEBUG
+        if NellScreenshotDemo.isActive { return nil }
+        #endif
         guard NellAIProvider.directDeveloperAccess, let grant = consent(),
               APIKeyStore.read(provider: grant.provider) != nil else { return nil }
         return grant

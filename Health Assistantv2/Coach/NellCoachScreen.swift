@@ -3,6 +3,7 @@ import SwiftUI
 struct NellCoachScreen: View {
     /// Externally-owned engine so the conversation survives tab switches.
     @Binding var sharedEngine: ChatEngine?
+    @State private var confirmingClear = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,6 +34,23 @@ struct NellCoachScreen: View {
             }
 
             Spacer(minLength: 0)
+            if let engine = sharedEngine, !engine.items.isEmpty {
+                Button {
+                    confirmingClear = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .foregroundStyle(NellPalette.primary)
+                        .frame(minWidth: NellLayout.minimumTouchTarget, minHeight: NellLayout.minimumTouchTarget)
+                }
+                .disabled(engine.isThinking)
+                .accessibilityLabel("New conversation")
+                .confirmationDialog("Start a new conversation?", isPresented: $confirmingClear, titleVisibility: .visible) {
+                    Button("Clear conversation", role: .destructive) { engine.clearConversation() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This clears chat and unsaved proposals, not your saved health records. It does not erase provider-side data.")
+                }
+            }
             NellSettingsLogoButton()
         }
         .padding(.horizontal, NellLayout.screenPadding)

@@ -11,6 +11,7 @@ struct ChatView: View {
     /// Coach destination is rebuilt.
     @Binding var sharedEngine: ChatEngine?
     @State private var draft = ""
+    @AppStorage(NellAIConnection.consentKey) private var aiConsentData = Data()
 
     init(sharedEngine: Binding<ChatEngine?>) {
         _sharedEngine = sharedEngine
@@ -19,6 +20,7 @@ struct ChatView: View {
     private var engine: ChatEngine? { sharedEngine }
 
     var body: some View {
+        let _ = aiConsentData
         Group {
             if let engine {
                 conversation(engine)
@@ -215,9 +217,9 @@ private struct ChatEmptyState: View {
             }
             if !hasKey {
                 NavigationLink {
-                    SettingsView()
+                    NellAIConnectionView()
                 } label: {
-                    Label("Add your API key in Settings to connect the assistant",
+                    Label("Choose an AI connection",
                           systemImage: "key")
                         .font(.footnote)
                         .foregroundStyle(Theme.clay)

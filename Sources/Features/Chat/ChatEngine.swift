@@ -181,6 +181,8 @@ final class ChatEngine {
     var errorMessage: String?
 
     private var history: [ChatTurn] = []
+    private var historyGrant: NellAIConsent?
+    private var historyDemographicPermission = false
     private let modelContext: ModelContext
     private let exerciseCatalogRepository: any ExerciseCatalogRepositoryProviding
     private var generatedWorkoutValidationContext: GeneratedWorkoutValidationContext?
@@ -202,8 +204,21 @@ final class ChatEngine {
         HealthDataRepository(context: modelContext)
     }
 
-    var hasKey: Bool {
-        APIKeyStore.read()?.isEmpty == false
+    var hasKey: Bool { NellAIConnection.active != nil }
+
+    private var demographicPermission: Bool {
+        repo.existingProfile()?.sharePersonalHealthContext == true
+    }
+
+    /// Keep confirmed local records; only the unsaved conversation and pending
+    /// proposal cards are cleared after the user's explicit confirmation.
+    func clearConversation() {
+        guard !isThinking else { return }
+        items.removeAll()
+        history.removeAll()
+        historyGrant = nil
+        generatedWorkoutValidationContext = nil
+        errorMessage = nil
     }
 
     // MARK: Sending
@@ -212,45 +227,89 @@ final class ChatEngine {
         let trimmed = text.trimmed
         guard !trimmed.isEmpty, !isThinking else { return }
         errorMessage = nil
+        guard trimmed.utf8.count <= 12_000 else {
+            errorMessage = AIErrorMessage.describe(AIClientError.requestTooLarge, operation: "message")
+            return
+        }
         items.append(.user(UUID(), trimmed))
+        guard let grant = NellAIConnection.active else {
+            // An offline message must never become part of a later outbound
+            // conversation when the user eventually connects a provider.
+            items.append(.assistant(UUID(), "AI is offline. Connect a provider in Settings when you want to send a request. Manual tracking is still available."))
+            return
+        }
+        let demographics = demographicPermission
+        if historyGrant != grant || historyDemographicPermission != demographics {
+            history.removeAll()
+            historyGrant = grant
+            historyDemographicPermission = demographics
+        }
+
+        let checkpoint = history
         history.append(ChatTurn(role: .user, content: [.text(trimmed)]))
         generatedWorkoutValidationContext = nil
         isThinking = true
-        Task { await runLoop() }
+        Task { await runLoop(grant: grant, demographics: demographics, checkpoint: checkpoint) }
     }
 
-    private func runLoop() async {
-        let client = AIClientFactory.makeDefault()
+    private func checkGrant(_ grant: NellAIConsent, demographics: Bool) throws {
+        guard NellAIConnection.active == grant, demographicPermission == demographics else {
+            throw AIClientError.connectionChanged
+        }
+    }
+
+    private func runLoop(grant: NellAIConsent, demographics: Bool, checkpoint: [ChatTurn]) async {
+        let client = NellProviderAIClient(grant: grant)
+        let allowedTools = Self.tools.filter { tool in
+            grant.savedContext || (!tool.name.hasPrefix("get_") && tool.name != "propose_workout_plan")
+        }
+        let system = Self.systemPrompt + (grant.savedContext ? "" :
+            "\nThe user has not authorized access to saved records. Do not request or imply access to them. Offer general suggestions; saved workout-plan drafting requires context permission.")
+        defer { isThinking = false }
         do {
-            // Bounded so a confused model cannot loop forever on the token budget.
-            for _ in 0..<8 {
-                let reply = try await client.chat(history, tools: Self.tools, system: Self.systemPrompt)
+            // No hidden retries, and every round passes the budget gate.
+            for round in 0..<8 {
+                try checkGrant(grant, demographics: demographics)
+                let reply = try await client.chat(history, tools: allowedTools, system: system)
+                try checkGrant(grant, demographics: demographics)
 
                 var assistantContent: [ChatContent] = []
                 if !reply.text.isEmpty {
                     assistantContent.append(.text(reply.text))
                     items.append(.assistant(UUID(), reply.text))
                 }
-                for call in reply.toolCalls {
-                    assistantContent.append(.toolUse(call))
-                }
-                if !assistantContent.isEmpty {
-                    history.append(ChatTurn(role: .assistant, content: assistantContent))
-                }
+                for call in reply.toolCalls { assistantContent.append(.toolUse(call)) }
+                history.append(ChatTurn(role: .assistant, content: assistantContent,
+                    providerMetadataJSON: reply.providerMetadataJSON))
 
-                guard !reply.toolCalls.isEmpty else { break }
-
+                guard !reply.toolCalls.isEmpty else { return }
+                // Do not execute a final tool batch if its results cannot be
+                // returned in the bounded loop.
+                guard round < 7 else { throw AIClientError.incompleteReply }
                 var results: [ChatContent] = []
                 for call in reply.toolCalls {
-                    let result = await execute(call)
+                    try checkGrant(grant, demographics: demographics)
+                    let result: String
+                    if allowedTools.contains(where: { $0.name == call.name }),
+                       call.inputJSON.utf8.count <= 16_384 {
+                        let value = await execute(call)
+                        try checkGrant(grant, demographics: demographics)
+                        result = value.utf8.count <= 24_576 ? value :
+                            "The requested context exceeds Nell's size limit. Ask for a narrower period or fewer records."
+                    } else {
+                        result = "This tool is unavailable, unauthorized or its input is too large."
+                    }
                     results.append(.toolResult(toolUseID: call.id, text: result))
                 }
                 history.append(ChatTurn(role: .user, content: results))
             }
         } catch {
-            errorMessage = Self.describe(error)
+            // Restore a complete prior turn boundary. Do not retry failed
+            // billable calls or replay a partial tool exchange.
+            history = (NellAIConnection.active == grant && demographicPermission == demographics) ? checkpoint : []
+            generatedWorkoutValidationContext = nil
+            errorMessage = AIErrorMessage.describe(error, operation: "Coach response")
         }
-        isThinking = false
     }
 
     // MARK: Tool execution

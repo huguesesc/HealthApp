@@ -182,6 +182,10 @@ struct NellAITransport {
     func send(model: String, maxTokens: Int, operation: NellAIOperation, system: String,
               turns: [ChatTurn], tools: [ChatToolDef] = []) async throws -> ChatReply {
         guard NellAIProvider.directDeveloperAccess else { throw AIClientError.developmentOnly }
+        #if DEBUG
+        // Screenshot tests are synthetic and must never reach live services.
+        guard !NellScreenshotDemo.isActive else { throw AIClientError.developmentOnly }
+        #endif
         guard NellAIConnection.consent() == grant else { throw AIClientError.connectionChanged }
         guard let key = APIKeyStore.read(provider: grant.provider) else { throw AIClientError.missingAPIKey }
         if operation == .summary && !grant.savedContext { throw AIClientError.contextNotAuthorized }
@@ -238,8 +242,12 @@ struct NellAITransport {
     }
 
     func verify() async throws {
-        _ = try await send(model: grant.provider.extractionModel, maxTokens: 128,
-            operation: .connectionTest, system: "Respond with OK only.",
-            turns: [.init(role: .user, content: [.text("Connection test. No personal information.")])])
+        let models = grant.provider.extractionModel == grant.provider.coachModel
+            ? [grant.provider.extractionModel] : [grant.provider.extractionModel, grant.provider.coachModel]
+        for model in models {
+            _ = try await send(model: model, maxTokens: 256,
+                operation: .connectionTest, system: "Respond with OK only.",
+                turns: [.init(role: .user, content: [.text("Connection test. No personal information.")])])
+        }
     }
 }
