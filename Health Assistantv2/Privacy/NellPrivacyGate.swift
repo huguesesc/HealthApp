@@ -1,5 +1,6 @@
 import LocalAuthentication
 import SwiftUI
+import UIKit
 
 enum NellPrivacyPreferences {
     static let lockKey = "nell.privacy.appLock"
@@ -69,6 +70,13 @@ struct NellPrivacyGate: ViewModifier {
         }
         // Avoid animating a transition with an exposed underlying frame.
         .animation(nil, value: concealed)
+        // The root cover alone cannot cover SwiftUI sheets presented above it.
+        // Add an opaque scene-level cover above all app presentations.
+        .background {
+            NellPrivacyWindowCover(visible: concealed,
+                content: AnyView(windowCoverContent))
+                .frame(width: 0, height: 0)
+        }
         .onChange(of: phase) { _, value in
             if value == .background {
                 resetLock()
@@ -78,6 +86,24 @@ struct NellPrivacyGate: ViewModifier {
             }
         }
         .onChange(of: lockEnabled) { resetLock() }
+    }
+
+    @ViewBuilder
+    private var windowCoverContent: some View {
+        ZStack {
+            Theme.GradientToken.screen.ignoresSafeArea()
+            if phase == .active && locked {
+                lockScreen
+            } else {
+                VStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "lock.shield").font(.system(size: 36, weight: .light))
+                    Text("Nell").font(Theme.FontToken.largeScreenTitle)
+                }
+                .foregroundStyle(NellPalette.primary)
+                .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var lockScreen: some View {

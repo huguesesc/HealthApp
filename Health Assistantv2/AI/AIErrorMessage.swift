@@ -4,10 +4,15 @@ import Foundation
 /// bodies because providers may include sensitive request metadata.
 enum AIErrorMessage {
     static func describe(_ error: Error, operation: String) -> String {
+        if error is CancellationError {
+            return "AI request cancelled. Your provider may still bill an already-sent request."
+        }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .networkConnectionLost:
                 return "No internet connection. Reconnect and try again."
+            case .cancelled:
+                return "AI request cancelled. Your provider may still bill an already-sent request."
             case .timedOut:
                 return "The request timed out. Try again."
             default:
@@ -34,6 +39,8 @@ enum AIErrorMessage {
             return "Could not safely read or save AI settings or usage. No further request was started."
         case AIClientError.likelySecretInContent:
             return "Your request appears to contain an API key. Remove the credential from the text before sending it."
+        case AIClientError.responseTooLarge:
+            return "The provider response exceeded Nell's safety limit. Try a shorter request."
         case AIClientError.requestTooLarge:
             return "This request contains too much context. Shorten it or start a new conversation."
         case AIClientError.incompleteReply:

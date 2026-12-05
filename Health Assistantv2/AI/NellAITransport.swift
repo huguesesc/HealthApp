@@ -203,6 +203,7 @@ struct NellAITransport {
         self.session = session ?? Self.privateSession
     }
 
+    @MainActor
     func send(model: String, maxTokens: Int, operation: NellAIOperation, system: String,
               turns: [ChatTurn], tools: [ChatToolDef] = []) async throws -> ChatReply {
         guard NellAIProvider.directDeveloperAccess else { throw AIClientError.developmentOnly }
@@ -211,6 +212,7 @@ struct NellAITransport {
         guard !NellScreenshotDemo.isActive else { throw AIClientError.developmentOnly }
         #endif
         try Task.checkCancellation()
+        guard !NellAIRequestCoordinator.shared.isBackgrounded else { throw AIClientError.connectionChanged }
         guard NellAIConnection.consent() == grant else { throw AIClientError.connectionChanged }
         guard let key = APIKeyStore.read(provider: grant.provider) else { throw AIClientError.missingAPIKey }
         if operation == .summary && !grant.savedContext { throw AIClientError.contextNotAuthorized }
@@ -224,39 +226,68 @@ struct NellAITransport {
             throw AIClientError.requestTooLarge
         }
         let request = try NellAIWire.request(provider: grant.provider, credential: key, body: body)
-        // This is a conservative estimate, not the provider's tokenizer or
-        // an enforceable provider account limit. Persist it before any request.
-        let id = try await NellAIUsageStore.shared.reserve(provider: grant.provider, model: model,
-            operation: operation, estimatedMicroUSD: reserve)
-
-        guard !Task.isCancelled, NellAIConnection.consent() == grant,
-              APIKeyStore.read(provider: grant.provider) == key else {
-            // Nothing was dispatched. Release with explicit zero usage.
-            try await NellAIUsageStore.shared.settle(id, tokens: .init(input: 0, output: 0, cacheWrites: 0))
-            throw AIClientError.connectionChanged
-        }
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            try await NellAIUsageStore.shared.settle(id, tokens: nil)
-            throw error
-        }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-        guard status == 200, data.count <= 1_048_576,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            try await NellAIUsageStore.shared.settle(id, tokens: nil)
-            // Never retain potentially sensitive provider response bodies.
-            throw AIClientError.badResponse(statusCode: status, body: "")
-        }
-        let tokens = NellAITokens.parse(root, provider: grant.provider)
-        try await NellAIUsageStore.shared.settle(id, tokens: tokens)
-        guard tokens != nil else { throw AIClientError.usageUnavailable }
-        guard NellAIConnection.consent() == grant else { throw AIClientError.connectionChanged }
-        return try NellAIWire.reply(root, provider: grant.provider)
+        // A reservation is an estimate, not the provider's actual bill. Use
+        // the same tested lifecycle for every provider and every tool round.
+        return try await NellAIRequestLifecycle.perform(
+            request: request, provider: grant.provider, model: model,
+            operation: operation, estimate: reserve,
+            validate: {
+                try Task.checkCancellation()
+                guard !NellAIRequestCoordinator.shared.isBackgrounded,
+                      NellAIConnection.consent() == grant,
+                      APIKeyStore.read(provider: grant.provider) == key else {
+                    throw AIClientError.connectionChanged
+                }
+                guard NellAIConnection.budgetCents() > 0 else { throw AIClientError.budgetExceeded }
+            },
+            reserve: {
+                try NellAIUsageStore.shared.reserve(provider: grant.provider, model: model,
+                    operation: operation, estimatedMicroUSD: reserve)
+            },
+            settle: { id, tokens in
+                try NellAIUsageStore.shared.settle(id, tokens: tokens)
+            },
+            exchange: { request in
+                try await NellAIRequestCoordinator.shared.exchange(request) {
+                    try await Self.receive($0, session: session)
+                }
+            }
+        )
     }
 
+    /// Cap the response while reading, not only after allocating an arbitrary
+    /// amount of Data. Never download or retain an HTTP error response body.
+    private static func receive(_ request: URLRequest, session: URLSession) async throws -> NellAIHTTPResult {
+        try Task.checkCancellation()
+        let (bytes, response) = try await session.bytes(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard status == 200 else {
+            bytes.task.cancel()
+            return NellAIHTTPResult(status: status, body: Data())
+        }
+        let limit = NellAIRequestLifecycle.maxResponseBytes
+        guard response.expectedContentLength <= Int64(limit) else {
+            bytes.task.cancel()
+            throw AIClientError.responseTooLarge
+        }
+        var body = Data()
+        if response.expectedContentLength > 0 {
+            body.reserveCapacity(Int(response.expectedContentLength))
+        }
+        do {
+            for try await byte in bytes {
+                guard body.count < limit else { throw AIClientError.responseTooLarge }
+                body.append(byte)
+            }
+            try Task.checkCancellation()
+            return NellAIHTTPResult(status: status, body: body)
+        } catch {
+            bytes.task.cancel()
+            throw error
+        }
+    }
+
+    @MainActor
     func verify() async throws {
         let models = grant.provider.extractionModel == grant.provider.coachModel
             ? [grant.provider.extractionModel] : [grant.provider.extractionModel, grant.provider.coachModel]

@@ -253,7 +253,9 @@ final class ChatEngine {
     }
 
     private func checkGrant(_ grant: NellAIConsent, demographics: Bool) throws {
-        guard NellAIConnection.active == grant, demographicPermission == demographics else {
+        try Task.checkCancellation()
+        guard !NellAIRequestCoordinator.shared.isBackgrounded,
+              NellAIConnection.active == grant, demographicPermission == demographics else {
             throw AIClientError.connectionChanged
         }
     }

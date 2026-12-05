@@ -85,6 +85,7 @@ enum AIClientError: Error {
     case connectionChanged
     case contextNotAuthorized
     case likelySecretInContent
+    case responseTooLarge
     case requestTooLarge
     case budgetExceeded
     case usageUnavailable

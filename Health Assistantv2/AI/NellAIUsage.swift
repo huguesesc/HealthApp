@@ -18,11 +18,15 @@ enum NellAIOperation: String, Codable, CaseIterable {
 /// Dated illustrative standard rates, not a provider invoice. Cached reads
 /// conservatively use the full input rate; Claude cache writes use the high
 /// 2x input rate. No provider-side tools, media, priority or flex tier enabled.
-struct NellAIPrice {
+struct NellAIPrice: Codable, Equatable {
     let input: Double
     let output: Double
 
     static let reviewed = "2026-12-05"
+
+    var isValid: Bool {
+        input.isFinite && output.isFinite && (0...100).contains(input) && (0...100).contains(output)
+    }
 
     static func rate(provider: NellAIProvider, model: String) -> Self? {
         switch (provider, model) {
@@ -35,7 +39,7 @@ struct NellAIPrice {
     }
 
     func microUSD(inputTokens: Int, outputTokens: Int, cacheWrites: Int = 0) -> Int64? {
-        guard (0...10_000_000).contains(inputTokens), (0...10_000_000).contains(outputTokens),
+        guard isValid, (0...10_000_000).contains(inputTokens), (0...10_000_000).contains(outputTokens),
               (0...10_000_000).contains(cacheWrites) else { return nil }
         let value = Double(inputTokens) * input + Double(outputTokens) * output + Double(cacheWrites) * input * 2
         guard value.isFinite, value >= 0, value < Double(Int64.max) else { return nil }
@@ -82,6 +86,10 @@ struct NellAIUsageEntry: Codable, Identifiable {
     var inputTokens: Int?
     var outputTokens: Int?
     var status: NellAIUsageStatus
+    // Optional additive fields keep existing ledgers readable. Freeze pricing
+    // at dispatch so future model/price changes do not rewrite usage history.
+    var reservedMicroUSD: Int64? = nil
+    var rateSnapshot: NellAIPrice? = nil
 }
 
 struct NellAIUsageLedger: Codable {
@@ -92,7 +100,9 @@ struct NellAIUsageLedger: Codable {
         Set(entries.map(\.id)).count == entries.count &&
         entries.allSatisfy { entry in
             (0...1_000_000_000).contains(entry.microUSD) &&
-                NellAIPrice.rate(provider: entry.provider, model: entry.model) != nil &&
+                !entry.model.isEmpty && entry.model.utf8.count <= 160 &&
+                (entry.rateSnapshot?.isValid ?? true) &&
+                (entry.reservedMicroUSD.map { (1...1_000_000_000).contains($0) } ?? true) &&
                 entry.date.timeIntervalSince1970.isFinite &&
                 (entry.inputTokens.map { (0...20_000_000).contains($0) } ?? true) &&
                 (entry.outputTokens.map { (0...10_000_000).contains($0) } ?? true) &&
@@ -127,19 +137,21 @@ struct NellAIUsageLedger: Codable {
         guard estimatedMicroUSD > 0, budget > consumed,
               estimatedMicroUSD <= budget - consumed else { throw AIClientError.budgetExceeded }
         guard entries.count < 50_000, isValid,
-              NellAIPrice.rate(provider: provider, model: model) != nil else { throw AIClientError.storageFailure }
+              let rate = NellAIPrice.rate(provider: provider, model: model) else { throw AIClientError.storageFailure }
         let id = UUID()
         entries.append(.init(id: id, date: now, provider: provider, model: model,
-            operation: operation, microUSD: estimatedMicroUSD, status: .reserved))
+            operation: operation, microUSD: estimatedMicroUSD, status: .reserved,
+            reservedMicroUSD: estimatedMicroUSD, rateSnapshot: rate))
         return id
     }
 
     mutating func settle(_ id: UUID, tokens: NellAITokens?) {
         guard let index = entries.firstIndex(where: { $0.id == id && $0.status == .reserved }) else { return }
         let entry = entries[index]
-        guard let tokens, let price = NellAIPrice.rate(provider: entry.provider, model: entry.model),
+        guard let tokens, let price = entry.rateSnapshot ?? NellAIPrice.rate(provider: entry.provider, model: entry.model),
               let amount = price.microUSD(inputTokens: tokens.input, outputTokens: tokens.output,
-                                          cacheWrites: tokens.cacheWrites) else {
+                                          cacheWrites: tokens.cacheWrites),
+              amount <= 1_000_000_000 else {
             entries[index].status = .unconfirmed
             return
         }
