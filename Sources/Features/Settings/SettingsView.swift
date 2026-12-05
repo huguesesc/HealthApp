@@ -145,6 +145,7 @@ struct SettingsView: View {
             } label: {
                 Label("Privacy and safety", systemImage: "lock.shield")
             }
+            .accessibilityIdentifier("settings.privacy")
 
             NavigationLink {
                 NellAboutView()

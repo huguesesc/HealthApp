@@ -197,4 +197,24 @@ final class ScreenshotCaptureUITests: XCTestCase {
         XCTAssertTrue(element(app, "ai.budget").waitForExistence(timeout: 10))
         capture("23-ai-usage-budget")
     }
+
+    func testCapturePrivacyAndLockedLaunch() throws {
+        let app = launchApp()
+        tapVisible(element(app, "settings.logo"), in: app)
+        let privacy = element(app, "settings.privacy")
+        // Settings is a native Form. Use its visible accessibility label
+        // instead of relying on a particular index in the form.
+        tapVisible(privacy, in: app, scroll: true)
+        tapVisible(element(app, "privacy.device"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["App lock and privacy"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "privacy.appLock").waitForExistence(timeout: 10))
+        capture("24-app-lock-settings")
+
+        app.terminate()
+        app.launchArguments = ["-nell-screenshot-demo", "-nell.onboarding.completed", "YES", "-nell.privacy.appLock", "YES"]
+        app.launch()
+        XCTAssertTrue(element(app, "privacy.unlock").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "today.resume").isHittable)
+        capture("25-locked-launch")
+    }
 }

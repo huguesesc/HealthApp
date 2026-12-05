@@ -34,6 +34,7 @@ struct NellUnlockState: Equatable {
 
 struct NellPrivacyGate: ViewModifier {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(NellPrivacyPreferences.lockKey) private var lockEnabled = false
     @State private var state = NellUnlockState()
     @State private var authentication: LAContext?
@@ -45,7 +46,8 @@ struct NellPrivacyGate: ViewModifier {
     func body(content: Content) -> some View {
         ZStack {
             // Keep navigation and active workout state alive beneath the gate.
-            // No health information is rendered or accessible while concealed.
+            // Conceal the normal view and remove it from interaction/accessibility.
+            // A scene-level cover also handles app-owned modal presentations.
             content
                 .opacity(concealed ? 0 : 1)
                 .allowsHitTesting(!concealed)
@@ -74,7 +76,7 @@ struct NellPrivacyGate: ViewModifier {
         // Add an opaque scene-level cover above all app presentations.
         .background {
             NellPrivacyWindowCover(visible: concealed,
-                content: AnyView(windowCoverContent))
+                content: AnyView(windowCoverContent.environment(\.colorScheme, colorScheme)))
                 .frame(width: 0, height: 0)
         }
         .onChange(of: phase) { _, value in
@@ -107,7 +109,7 @@ struct NellPrivacyGate: ViewModifier {
     }
 
     private var lockScreen: some View {
-        VStack(spacing: Theme.Spacing.lg) {
+        VStack(spacing: Theme.Spacing.section) {
             Image(systemName: "lock.shield")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(NellPalette.primary)
@@ -170,7 +172,9 @@ struct NellPrivacyGate: ViewModifier {
 
 struct NellDevicePrivacyView: View {
     @AppStorage(NellPrivacyPreferences.lockKey) private var enabled = false
+    @Environment(\.scenePhase) private var phase
     @State private var busy = false
+    @State private var authContext: LAContext?
     @State private var message: String?
 
     var body: some View {
@@ -214,6 +218,13 @@ struct NellDevicePrivacyView: View {
         }
         .navigationTitle("App lock and privacy")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: phase) { _, value in
+            if value == .background {
+                authContext?.invalidate()
+                authContext = nil
+                busy = false
+            }
+        }
     }
 
     private func changeLock(to value: Bool) {
@@ -225,11 +236,14 @@ struct NellDevicePrivacyView: View {
             return
         }
         busy = true
+        authContext = context
         message = nil
         Task { @MainActor in
-            defer { busy = false }
             let authenticated = (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
                 localizedReason: value ? "Enable App Lock in Nell" : "Disable App Lock in Nell")) == true
+            guard authContext === context else { return }
+            authContext = nil
+            busy = false
             if authenticated {
                 enabled = value
             } else {

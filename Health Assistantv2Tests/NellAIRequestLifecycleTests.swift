@@ -128,4 +128,26 @@ struct NellAIRequestLifecycleTests {
             }
         }
     }
+
+    @Test func revocationCancelsAnAlreadyRunningExchange() async {
+        let coordinator = NellAIRequestCoordinator()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let task = Task {
+            try await coordinator.exchange(URLRequest(url: NellAIProvider.anthropic.endpoint)) { _ in
+                signal.yield(())
+                signal.finish()
+                try await Task.sleep(for: .seconds(2))
+                return NellAIHTTPResult(status: 200, body: Data())
+            }
+        }
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        coordinator.cancelOutstanding()
+        do {
+            _ = try await task.value
+            Issue.record("A cancelled transport returned content.")
+        } catch {
+            #expect(error is CancellationError)
+        }
+    }
 }
