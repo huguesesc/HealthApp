@@ -79,6 +79,16 @@ struct DailySummaryResult: Codable, Equatable {
 
 enum AIClientError: Error {
     case missingAPIKey
+    case invalidCredential
+    case invalidRequest
+    case developmentOnly
+    case connectionChanged
+    case contextNotAuthorized
+    case requestTooLarge
+    case budgetExceeded
+    case usageUnavailable
+    case storageFailure
+    case incompleteReply
     case badResponse(statusCode: Int, body: String)
     case decodingFailed(String)
     case notImplemented

@@ -1,20 +1,13 @@
 import Foundation
 
-/// Talks to the Claude Messages API over raw HTTPS.
-/// One-shot extraction uses Haiku; the agentic assistant uses Sonnet.
-struct ClaudeAIClient: AIClient {
-    var model = "claude-haiku-4-5"
-    var maxTokens = 1024
+/// Common intent layer; provider-specific HTTP, usage and tool formats live in
+/// NellAITransport/NellAIWire. A new connection cannot reuse an old grant.
+struct NellProviderAIClient: AIClient {
+    let transport: NellAITransport
+    var model: String { transport.grant.provider.extractionModel }
+    var chatModel: String { transport.grant.provider.coachModel }
 
-    var chatModel = "claude-sonnet-4-6"
-    var chatMaxTokens = 2048
-
-    private let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
-    private let session: URLSession
-
-    init(session: URLSession = .shared) {
-        self.session = session
-    }
+    init(grant: NellAIConsent) { transport = NellAITransport(grant: grant) }
 
     func parseMeal(text: String) async throws -> MealEstimate {
         let system = """
@@ -26,7 +19,7 @@ struct ClaudeAIClient: AIClient {
         object: {"calories":int,"proteinGrams":number,"carbsGrams":number,\
         "fatGrams":number,"confidence":number(0..1),"uncertaintyNote":string|null}.
         """
-        let json = try await sendForJSON(system: system, userText: text)
+        let json = try await sendForJSON(system: system, userText: text, operation: .meal)
         return try decode(MealEstimate.self, from: json)
     }
 
@@ -37,7 +30,7 @@ struct ClaudeAIClient: AIClient {
         "sets":[{"exerciseName":string,"reps":int,"weightKilograms":number|null}]}. \
         Infer reasonable values; use null when genuinely unknown.
         """
-        let json = try await sendForJSON(system: system, userText: text)
+        let json = try await sendForJSON(system: system, userText: text, operation: .workout)
         return try decode(ParsedWorkout.self, from: json)
     }
 
@@ -52,11 +45,12 @@ struct ClaudeAIClient: AIClient {
         Avoid medical claims, extreme diet advice, or unsafe workout advice.
         """
         let userText = "Here is today's data as JSON:\n" + encodeToString(context)
-        let text = try await sendForText(system: system, userText: userText)
+        let text = try await sendForText(system: system, userText: userText, operation: .summary)
         return DailySummaryResult(text: text, modelUsed: model)
     }
 
     func ask(_ question: String, recent: [RollupSnapshot]) async throws -> String {
+        guard transport.grant.savedContext else { throw AIClientError.contextNotAuthorized }
         let system = """
         You are a supportive personal wellness assistant with access to the user's \
         recent daily summaries. You are NOT a doctor and do not diagnose. Connect \
@@ -66,7 +60,7 @@ struct ClaudeAIClient: AIClient {
         """
         let history = encodeToString(recent)
         let userText = "Recent daily history as JSON:\n\(history)\n\nQuestion: \(question)"
-        return try await sendForText(system: system, userText: userText)
+        return try await sendForText(system: system, userText: userText, operation: .coach)
     }
 
     func estimateMeal(image: Data) async throws -> MealEstimate {
@@ -74,133 +68,23 @@ struct ClaudeAIClient: AIClient {
     }
 
     func chat(_ turns: [ChatTurn], tools: [ChatToolDef], system: String) async throws -> ChatReply {
-        guard let key = APIKeyStore.read(), !key.isEmpty else {
-            throw AIClientError.missingAPIKey
-        }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(key, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-
-        let body: [String: Any] = [
-            "model": chatModel,
-            "max_tokens": chatMaxTokens,
-            "system": system,
-            "tools": tools.map { tool in
-                [
-                    "name": tool.name,
-                    "description": tool.description,
-                    "input_schema": jsonObject(from: tool.inputSchemaJSON),
-                ] as [String: Any]
-            },
-            "messages": turns.map(encodeTurn),
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-            throw AIClientError.badResponse(
-                statusCode: code,
-                body: String(data: data, encoding: .utf8) ?? ""
-            )
-        }
-        return try parseChatReply(from: data)
+        let allowedTools = transport.grant.savedContext ? tools : tools.filter { !$0.name.hasPrefix("get_") }
+        return try await transport.send(model: chatModel, maxTokens: 2048, operation: .coach,
+            system: system, turns: turns, tools: allowedTools)
     }
 
-    private func encodeTurn(_ turn: ChatTurn) -> [String: Any] {
-        let blocks: [[String: Any]] = turn.content.map { content -> [String: Any] in
-            switch content {
-            case .text(let text):
-                return ["type": "text", "text": text]
-            case .toolUse(let call):
-                return [
-                    "type": "tool_use",
-                    "id": call.id,
-                    "name": call.name,
-                    "input": jsonObject(from: call.inputJSON),
-                ]
-            case .toolResult(let toolUseID, let text):
-                return [
-                    "type": "tool_result",
-                    "tool_use_id": toolUseID,
-                    "content": text,
-                ]
-            }
-        }
-        return ["role": turn.role.rawValue, "content": blocks]
-    }
-
-    private func parseChatReply(from data: Data) throws -> ChatReply {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let content = root["content"] as? [[String: Any]]
-        else {
-            throw AIClientError.decodingFailed("unexpected chat response shape")
-        }
-        var text = ""
-        var toolCalls: [ChatToolCall] = []
-        for block in content {
-            switch block["type"] as? String {
-            case "text":
-                text += (block["text"] as? String) ?? ""
-            case "tool_use":
-                guard let id = block["id"] as? String,
-                      let name = block["name"] as? String else { continue }
-                let input = block["input"] ?? [String: Any]()
-                let inputData = (try? JSONSerialization.data(withJSONObject: input)) ?? Data("{}".utf8)
-                let inputJSON = String(data: inputData, encoding: .utf8) ?? "{}"
-                toolCalls.append(ChatToolCall(id: id, name: name, inputJSON: inputJSON))
-            default:
-                continue
-            }
-        }
-        return ChatReply(text: text, toolCalls: toolCalls)
-    }
-
-    private func jsonObject(from json: String) -> [String: Any] {
-        (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]) ?? [:]
-    }
-
-    private func makeRequest(system: String, userText: String) throws -> URLRequest {
-        guard let key = APIKeyStore.read(), !key.isEmpty else {
-            throw AIClientError.missingAPIKey
-        }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(key, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-
-        let body: [String: Any] = [
-            "model": model,
-            "max_tokens": maxTokens,
-            "system": system,
-            "messages": [["role": "user", "content": userText]],
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        return request
-    }
-
-    private func sendForText(system: String, userText: String) async throws -> String {
-        let request = try makeRequest(system: system, userText: userText)
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-            throw AIClientError.badResponse(
-                statusCode: code,
-                body: String(data: data, encoding: .utf8) ?? ""
-            )
-        }
-        return try extractText(from: data)
+    private func sendForText(system: String, userText: String, operation: NellAIOperation) async throws -> String {
+        let reply = try await transport.send(model: model, maxTokens: 1024, operation: operation,
+            system: system, turns: [.init(role: .user, content: [.text(userText)])])
+        guard reply.toolCalls.isEmpty else { throw AIClientError.incompleteReply }
+        return reply.text
     }
 
     /// Haiku occasionally wraps otherwise valid JSON in Markdown fences or a brief
     /// sentence. Extract the first balanced JSON object instead of decoding the raw
     /// response text verbatim.
-    private func sendForJSON(system: String, userText: String) async throws -> Data {
-        let text = try await sendForText(system: system, userText: userText)
+    private func sendForJSON(system: String, userText: String, operation: NellAIOperation) async throws -> Data {
+        let text = try await sendForText(system: system, userText: userText, operation: operation)
         let candidate = try extractJSONObject(from: text)
         guard JSONSerialization.isValidJSONObject(
             try JSONSerialization.jsonObject(with: Data(candidate.utf8))
@@ -248,23 +132,11 @@ struct ClaudeAIClient: AIClient {
         throw AIClientError.decodingFailed("unterminated JSON object")
     }
 
-    private func extractText(from data: Data) throws -> String {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let content = root["content"] as? [[String: Any]]
-        else {
-            throw AIClientError.decodingFailed("unexpected response shape")
-        }
-        return content
-            .compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
-            .joined()
-    }
-
     private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw AIClientError.decodingFailed(String(describing: error))
+            throw AIClientError.decodingFailed("Structured response did not match the expected schema")
         }
     }
 
