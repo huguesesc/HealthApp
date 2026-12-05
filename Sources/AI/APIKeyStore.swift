@@ -20,6 +20,7 @@ enum APIKeyStore {
             bytes.allSatisfy { $0 >= 33 && $0 <= 126 }
     }
 
+    @MainActor
     static func save(_ value: String, provider: NellAIProvider) throws {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard validKey(key) else { throw AIClientError.invalidCredential }
@@ -64,6 +65,7 @@ enum APIKeyStore {
         return key
     }
 
+    @MainActor
     static func clear(provider: NellAIProvider) throws {
         if NellAIConnection.consent()?.provider == provider { NellAIConnection.disconnect() }
         let result = SecItemDelete(query(provider) as CFDictionary)
@@ -82,6 +84,7 @@ enum APIKeyStore {
 
     /// Explicit action only, never automatic on launch. Confirm the new item
     /// before removing the legacy copy. An existing newer key is not overwritten.
+    @MainActor
     static func importLegacyClaudeKey() throws {
         guard read(provider: .anthropic) == nil,
               let key = read(legacyQuery) else { throw AIClientError.invalidCredential }

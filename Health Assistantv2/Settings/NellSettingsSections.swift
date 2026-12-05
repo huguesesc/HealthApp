@@ -154,6 +154,12 @@ struct NellPrivacySettingsView: View {
             Section("Local data") {
                 Label("Health, nutrition and training records are stored locally by default.", systemImage: "iphone")
                 Label("Connected service keys are stored in the device Keychain.", systemImage: "key.horizontal")
+                NavigationLink {
+                    NellDevicePrivacyView()
+                } label: {
+                    Label("App lock and screen privacy", systemImage: "lock.rectangle")
+                }
+                .accessibilityIdentifier("privacy.device")
             }
 
             Section("Connected AI") {

@@ -204,6 +204,9 @@ extension HealthDataRepository {
         profile.updatedAt = .now
         do {
             try context.save()
+            if old.2 == true && (!draft.shareWithCoach || old.0 != profile.sexForHealthRaw || old.1 != profile.birthYear || old.5 != profile.birthDateKey) {
+                NellAIConnection.invalidateContext()
+            }
         } catch {
             if existing == nil {
                 context.delete(profile)

@@ -83,6 +83,7 @@ enum NellAIConnection {
         return grant
     }
 
+    @MainActor
     static func authorize(_ provider: NellAIProvider, savedContext: Bool, paidGeminiProject: Bool = false,
                           defaults: UserDefaults = .standard) throws {
         guard NellAIProvider.directDeveloperAccess else { throw AIClientError.developmentOnly }
@@ -90,10 +91,29 @@ enum NellAIConnection {
         let grant = NellAIConsent(provider: provider, revision: UUID(), savedContext: savedContext, version: 1,
                                   paidGeminiProject: paidGeminiProject)
         defaults.set(try JSONEncoder().encode(grant), forKey: consentKey)
+        if defaults === UserDefaults.standard { NellAIRequestCoordinator.shared.cancelOutstanding() }
     }
 
+    @MainActor
     static func disconnect(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: consentKey)
+        if defaults === UserDefaults.standard { NellAIRequestCoordinator.shared.cancelOutstanding() }
+    }
+
+    /// Keep the user's existing consent choices, but invalidate pending calls
+    /// and old outbound context after a sensitive profile permission change.
+    @MainActor
+    static func invalidateContext() {
+        guard let old = consent() else { return }
+        let updated = NellAIConsent(provider: old.provider, revision: UUID(),
+            savedContext: old.savedContext, version: old.version,
+            paidGeminiProject: old.paidGeminiProject)
+        if let data = try? JSONEncoder().encode(updated) {
+            UserDefaults.standard.set(data, forKey: consentKey)
+            NellAIRequestCoordinator.shared.cancelOutstanding()
+        } else {
+            disconnect()
+        }
     }
 
     static var active: NellAIConsent? {

@@ -24,6 +24,7 @@ struct RootView: View {
         }
         .preferredColorScheme(preferredColorScheme)
         .modifier(NellWorkoutActivityBridge(onboardingComplete: onboardingComplete))
+        .modifier(NellPrivacyGate())
     }
 
     private var onboardingBinding: Binding<Bool> {

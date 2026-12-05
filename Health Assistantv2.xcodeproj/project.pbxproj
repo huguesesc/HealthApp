@@ -749,6 +749,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, and heart summaries for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Nell lets you control the Music app while you work out, if you choose to connect it.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "If you enable App Lock, Nell uses device authentication to protect access to your private health records.";
 				INFOPLIST_FILE = NellWidgets/AppInfo.plist;
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -784,6 +785,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, and heart summaries for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Nell lets you control the Music app while you work out, if you choose to connect it.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "If you enable App Lock, Nell uses device authentication to protect access to your private health records.";
 				INFOPLIST_FILE = NellWidgets/AppInfo.plist;
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
