@@ -614,19 +614,6 @@ final class ChatEngine {
 
     // MARK: Errors
 
-    private static func describe(_ error: Error) -> String {
-        switch error {
-        case AIClientError.missingAPIKey:
-            return "No API key found. Add one in Settings."
-        case let AIClientError.badResponse(statusCode, _):
-            return statusCode == 401
-                ? "API key was rejected (401). Re-check it in Settings."
-                : "The AI service returned an error (\(statusCode)). Try again."
-        default:
-            return "Couldn't reach the assistant. Check your connection and try again."
-        }
-    }
-
     // MARK: Prompt & tools
 
     static let systemPrompt = """

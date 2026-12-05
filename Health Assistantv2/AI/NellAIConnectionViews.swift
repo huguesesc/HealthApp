@@ -11,6 +11,7 @@ struct NellAIConnectionView: View {
     @State private var hasLegacyKey = false
     @State private var busy = false
     @State private var removing = false
+    @State private var removingAll = false
     @State private var message: String?
     @State private var failure = false
 
@@ -53,6 +54,13 @@ struct NellAIConnectionView: View {
                 }
             }
 
+            if !NellAIProvider.directDeveloperAccess && (NellAIConnection.consent() != nil ||
+                NellAIProvider.allCases.contains(where: { APIKeyStore.read(provider: $0) != nil }) ||
+                APIKeyStore.hasLegacyClaudeKey) {
+                Button("Delete all saved developer credentials", role: .destructive) { removingAll = true }
+                    .font(Theme.FontToken.secondaryBody)
+            }
+
             if let message {
                 Label(message, systemImage: failure ? "exclamationmark.triangle" : "checkmark.circle")
                     .font(Theme.FontToken.secondaryBody)
@@ -92,6 +100,20 @@ struct NellAIConnectionView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This stops use of the credential in Nell. It does not revoke the provider's key or delete data already sent.")
+        }
+        .confirmationDialog("Delete all saved AI credentials?", isPresented: $removingAll, titleVisibility: .visible) {
+            Button("Delete credentials", role: .destructive) {
+                perform {
+                    NellAIConnection.disconnect()
+                    for provider in NellAIProvider.allCases { try APIKeyStore.clear(provider: provider) }
+                    try APIKeyStore.removeLegacyClaudeKey()
+                    loadSelection()
+                    message = "Credentials removed from this device."
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This does not delete your health records or revoke the keys at their providers.")
         }
     }
 
@@ -148,7 +170,7 @@ struct NellAIConnectionView: View {
                 }
             }
 
-            NellSectionHeader(title: "Sharing permissions")
+            NellSectionHeader(title: "Sharing permissions", subtitle: "Draft changes take effect when you apply them or disconnect.")
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     Toggle("Allow messages and submitted descriptions", isOn: $allowMessages)
@@ -174,12 +196,18 @@ struct NellAIConnectionView: View {
                         .font(Theme.FontToken.secondaryBody.weight(.medium))
                     Button(active?.provider == selected ? "Apply permissions" : "Enable this connection") {
                         perform {
-                            try NellAIConnection.authorize(selected, savedContext: allowSavedContext, paidGeminiProject: paidGemini)
-                            message = "Connection enabled. New chats use only this provider and the saved permissions."
+                            if !allowMessages {
+                                disconnect()
+                            } else {
+                                try NellAIConnection.authorize(selected, savedContext: allowSavedContext, paidGeminiProject: paidGemini)
+                                message = "Connection enabled. New chats use only this provider and the saved permissions."
+                            }
                         }
                     }
                     .buttonStyle(.nellPrimary)
-                    .disabled(busy || !hasKey || !allowMessages || (selected == .gemini && !paidGemini))
+                    .disabled(busy || !hasKey ||
+                        (!allowMessages && active?.provider != selected) ||
+                        (allowMessages && selected == .gemini && !paidGemini))
                     .accessibilityIdentifier("ai.connect")
                     if active?.provider == selected {
                         Button(busy ? "Testing…" : "Verify models") { verify() }
@@ -288,7 +316,7 @@ struct NellAISetupGuideView: View {
             }
             NellSectionHeader(title: "Account linking")
             NellCard {
-                Text("We are evaluating official account authorization, including Anthropic Linked billing. It is not connected yet. No purchases, subscriptions or Nell credit balances are enabled.")
+                Text("We are evaluating Anthropic Linked billing and Sign in with ChatGPT for eligible applications. Neither is connected yet. No purchases, subscriptions or Nell credit balances are enabled.")
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
             }

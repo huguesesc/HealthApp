@@ -176,4 +176,25 @@ final class ScreenshotCaptureUITests: XCTestCase {
         XCTAssertTrue(element(app, "active.rest").waitForExistence(timeout: 10))
         capture("20-rest-countdown")
     }
+
+    func testCaptureAIConnectionGuideAndBudget() throws {
+        let app = launchApp()
+        tapVisible(element(app, "settings.logo"), in: app)
+        tapVisible(element(app, "settings.ai.connection"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["AI connection"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "ai.provider").waitForExistence(timeout: 10))
+        capture("21-ai-connection")
+
+        tapVisible(element(app, "ai.guide"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["AI setup guide"].waitForExistence(timeout: 10))
+        capture("22-ai-setup-guide")
+
+        app.terminate()
+        app.launch()
+        tapVisible(element(app, "settings.logo"), in: app)
+        tapVisible(element(app, "settings.ai.usage"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["AI usage and budget"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "ai.budget").waitForExistence(timeout: 10))
+        capture("23-ai-usage-budget")
+    }
 }

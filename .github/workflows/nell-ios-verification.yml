@@ -16,6 +16,9 @@ on:
       - "feature/nell-exercise-catalog-location-context"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: nell-${{ github.ref }}
   cancel-in-progress: true
@@ -30,6 +33,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Scan tracked source for likely provider credentials
+        run: python -B scripts/nell_ai_secret_check.py
 
       - name: Install tooling dependencies
         run: pip install -r scripts/exercise_catalog_requirements.txt

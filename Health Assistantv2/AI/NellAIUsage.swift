@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 enum NellAIOperation: String, Codable, CaseIterable {
     case meal, workout, summary, coach, connectionTest
@@ -50,7 +51,8 @@ struct NellAITokens: Equatable {
     static func parse(_ root: [String: Any], provider: NellAIProvider) -> Self? {
         guard let usage = root["usage"] as? [String: Any] else { return nil }
         func count(_ field: String) -> Int? {
-            guard let n = usage[field] as? Int, (0...10_000_000).contains(n) else { return nil }
+            guard let number = usage[field] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let n = number as? Int, (0...10_000_000).contains(n) else { return nil }
             return n
         }
         if provider == .anthropic {
@@ -85,6 +87,21 @@ struct NellAIUsageEntry: Codable, Identifiable {
 struct NellAIUsageLedger: Codable {
     var entries: [NellAIUsageEntry] = []
 
+    var isValid: Bool {
+        entries.count <= 50_000 &&
+        Set(entries.map(\.id)).count == entries.count &&
+        entries.allSatisfy { entry in
+            (0...1_000_000_000).contains(entry.microUSD) &&
+                NellAIPrice.rate(provider: entry.provider, model: entry.model) != nil &&
+                entry.date.timeIntervalSince1970.isFinite &&
+                (entry.inputTokens.map { (0...20_000_000).contains($0) } ?? true) &&
+                (entry.outputTokens.map { (0...10_000_000).contains($0) } ?? true) &&
+                (entry.status == .reported
+                    ? entry.inputTokens != nil && entry.outputTokens != nil
+                    : entry.inputTokens == nil && entry.outputTokens == nil)
+        }
+    }
+
     static func month(_ date: Date) -> DateInterval? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -109,7 +126,8 @@ struct NellAIUsageLedger: Codable {
         let consumed = used(now: now)
         guard estimatedMicroUSD > 0, budget > consumed,
               estimatedMicroUSD <= budget - consumed else { throw AIClientError.budgetExceeded }
-        guard entries.count < 50_000 else { throw AIClientError.storageFailure }
+        guard entries.count < 50_000, isValid,
+              NellAIPrice.rate(provider: provider, model: model) != nil else { throw AIClientError.storageFailure }
         let id = UUID()
         entries.append(.init(id: id, date: now, provider: provider, model: model,
             operation: operation, microUSD: estimatedMicroUSD, status: .reserved))
@@ -158,7 +176,10 @@ final class NellAIUsageStore {
         let file = try url()
         do {
             let data = try Data(contentsOf: file)
-            return try JSONDecoder().decode(NellAIUsageLedger.self, from: data)
+            guard data.count <= 25_000_000 else { throw AIClientError.storageFailure }
+            let ledger = try JSONDecoder().decode(NellAIUsageLedger.self, from: data)
+            guard ledger.isValid else { throw AIClientError.storageFailure }
+            return ledger
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return NellAIUsageLedger()
         }

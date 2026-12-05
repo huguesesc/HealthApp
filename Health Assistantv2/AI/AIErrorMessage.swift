@@ -32,6 +32,8 @@ enum AIErrorMessage {
             return "The provider did not report usable token counts. The request remains an unconfirmed cost in your usage history."
         case AIClientError.storageFailure:
             return "Could not safely read or save AI settings or usage. No further request was started."
+        case AIClientError.likelySecretInContent:
+            return "Your request appears to contain an API key. Remove the credential from the text before sending it."
         case AIClientError.requestTooLarge:
             return "This request contains too much context. Shorten it or start a new conversation."
         case AIClientError.incompleteReply:

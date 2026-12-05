@@ -95,6 +95,29 @@ enum NellAIWire {
         return try JSONSerialization.data(withJSONObject: result)
     }
 
+    static func request(provider: NellAIProvider, credential: String, body: Data) throws -> URLRequest {
+        guard APIKeyStore.validKey(credential) else { throw AIClientError.invalidCredential }
+        var request = URLRequest(url: provider.endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if provider == .anthropic {
+            request.setValue(credential, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        } else {
+            request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = body
+        return request
+    }
+
+    /// Reject likely API credentials accidentally pasted into Coach or a log.
+    /// This is deliberately limited to recognizable patterns, not a DLP promise.
+    static func containsLikelySecret(_ body: Data) -> Bool {
+        guard let text = String(data: body, encoding: .utf8) else { return true }
+        return text.range(of: #"(sk-ant-api[0-9]+-[A-Za-z0-9_-]{30,}|sk-proj-[A-Za-z0-9_-]{30,}|AIza[A-Za-z0-9_-]{35})"#,
+                          options: .regularExpression) != nil
+    }
+
     static func reply(_ root: [String: Any], provider: NellAIProvider) throws -> ChatReply {
         var text = ""
         var calls: [ChatToolCall] = []
@@ -163,20 +186,21 @@ struct NellAITransport {
     let grant: NellAIConsent
     private let session: URLSession
 
+    private static let privateSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 45
+        configuration.timeoutIntervalForResource = 90
+        return URLSession(configuration: configuration, delegate: NellAIRejectRedirects(), delegateQueue: nil)
+    }()
+
     init(grant: NellAIConsent, session: URLSession? = nil) {
         self.grant = grant
-        if let session { self.session = session }
-        else {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.urlCache = nil
-            configuration.httpCookieStorage = nil
-            configuration.httpShouldSetCookies = false
-            configuration.urlCredentialStorage = nil
-            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            configuration.timeoutIntervalForRequest = 45
-            configuration.timeoutIntervalForResource = 90
-            self.session = URLSession(configuration: configuration, delegate: NellAIRejectRedirects(), delegateQueue: nil)
-        }
+        self.session = session ?? Self.privateSession
     }
 
     func send(model: String, maxTokens: Int, operation: NellAIOperation, system: String,
@@ -186,39 +210,31 @@ struct NellAITransport {
         // Screenshot tests are synthetic and must never reach live services.
         guard !NellScreenshotDemo.isActive else { throw AIClientError.developmentOnly }
         #endif
+        try Task.checkCancellation()
         guard NellAIConnection.consent() == grant else { throw AIClientError.connectionChanged }
         guard let key = APIKeyStore.read(provider: grant.provider) else { throw AIClientError.missingAPIKey }
         if operation == .summary && !grant.savedContext { throw AIClientError.contextNotAuthorized }
 
         let body = try NellAIWire.body(provider: grant.provider, model: model, maxTokens: maxTokens,
                                       turns: turns, tools: tools, system: system)
+        guard !NellAIWire.containsLikelySecret(body) else { throw AIClientError.likelySecretInContent }
         guard body.count <= 65_536,
               let price = NellAIPrice.rate(provider: grant.provider, model: model),
               let reserve = price.microUSD(inputTokens: body.count + 1024, outputTokens: maxTokens) else {
             throw AIClientError.requestTooLarge
         }
+        let request = try NellAIWire.request(provider: grant.provider, credential: key, body: body)
         // This is a conservative estimate, not the provider's tokenizer or
         // an enforceable provider account limit. Persist it before any request.
         let id = try await NellAIUsageStore.shared.reserve(provider: grant.provider, model: model,
             operation: operation, estimatedMicroUSD: reserve)
 
-        guard NellAIConnection.consent() == grant,
+        guard !Task.isCancelled, NellAIConnection.consent() == grant,
               APIKeyStore.read(provider: grant.provider) == key else {
             // Nothing was dispatched. Release with explicit zero usage.
             try await NellAIUsageStore.shared.settle(id, tokens: .init(input: 0, output: 0, cacheWrites: 0))
             throw AIClientError.connectionChanged
         }
-        var request = URLRequest(url: grant.provider.endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if grant.provider == .anthropic {
-            request.setValue(key, forHTTPHeaderField: "x-api-key")
-            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        } else {
-            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        }
-        request.httpBody = body
-
         let data: Data
         let response: URLResponse
         do {
