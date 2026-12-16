@@ -42,24 +42,24 @@ enum NellDataExport {
             return try context.fetchCount(FetchDescriptor<Meal>())
         case .training:
             return try context.fetchCount(FetchDescriptor<WorkoutSession>()) +
-                try context.fetchCount(FetchDescriptor<ExerciseSet>()) +
-                try context.fetchCount(FetchDescriptor<WorkoutLocation>()) +
-                try context.fetchCount(FetchDescriptor<EquipmentItem>()) +
-                try context.fetchCount(FetchDescriptor<WorkoutPlan>()) +
-                try context.fetchCount(FetchDescriptor<WorkoutStep>()) +
-                try context.fetchCount(FetchDescriptor<ActiveWorkoutSession>()) +
-                try context.fetchCount(FetchDescriptor<ActiveWorkoutStep>()) +
-                try context.fetchCount(FetchDescriptor<MovementFeedbackEntry>())
+                context.fetchCount(FetchDescriptor<ExerciseSet>()) +
+                context.fetchCount(FetchDescriptor<WorkoutLocation>()) +
+                context.fetchCount(FetchDescriptor<EquipmentItem>()) +
+                context.fetchCount(FetchDescriptor<WorkoutPlan>()) +
+                context.fetchCount(FetchDescriptor<WorkoutStep>()) +
+                context.fetchCount(FetchDescriptor<ActiveWorkoutSession>()) +
+                context.fetchCount(FetchDescriptor<ActiveWorkoutStep>()) +
+                context.fetchCount(FetchDescriptor<MovementFeedbackEntry>())
         case .wellbeing:
             return try context.fetchCount(FetchDescriptor<SleepEntry>()) +
-                try context.fetchCount(FetchDescriptor<DailyCheckIn>()) +
-                try context.fetchCount(FetchDescriptor<DailyRollup>()) +
-                try context.fetchCount(FetchDescriptor<ScreenTimeSnapshot>()) +
-                try context.fetchCount(FetchDescriptor<ActivityEvent>())
+                context.fetchCount(FetchDescriptor<DailyCheckIn>()) +
+                context.fetchCount(FetchDescriptor<DailyRollup>()) +
+                context.fetchCount(FetchDescriptor<ScreenTimeSnapshot>()) +
+                context.fetchCount(FetchDescriptor<ActivityEvent>())
         case .profile:
             return try context.fetchCount(FetchDescriptor<HealthProfile>()) +
-                try context.fetchCount(FetchDescriptor<HealthConsideration>()) +
-                try context.fetchCount(FetchDescriptor<BodyMetricEntry>())
+                context.fetchCount(FetchDescriptor<HealthConsideration>()) +
+                context.fetchCount(FetchDescriptor<BodyMetricEntry>())
         case .cycle:
             return try context.fetchCount(FetchDescriptor<NellCycleDay>())
         }
@@ -297,7 +297,7 @@ enum NellDataExport {
             ]
         case .wellbeing:
             return [
-                "sleepEntrys": try context.fetch(FetchDescriptor<SleepEntry>()).map { row in
+                "sleepEntries": try context.fetch(FetchDescriptor<SleepEntry>()).map { row in
                     [
                         "date": value(row.date),
                         "bedtime": value(row.bedtime),
