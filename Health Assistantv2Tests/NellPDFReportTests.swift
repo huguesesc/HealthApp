@@ -1,0 +1,83 @@
+import Foundation
+import PDFKit
+import SwiftData
+import Testing
+@testable import Health_Assistantv2
+
+@MainActor
+struct NellPDFReportTests {
+    private func calendar() -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(secondsFromGMT: 0)!
+        return c
+    }
+
+    @Test func nutritionReportDistinguishesMissingFromZeroAndExcludesOtherDates() throws {
+        let controller = PersistenceController(inMemory: true)
+        let context = controller.container.mainContext
+        let end = Date(timeIntervalSince1970: 1_767_312_000)
+        let day = calendar().startOfDay(for: end)
+        let meal = Meal(timestamp: day, rawText: "Private meal description")
+        meal.calories = 0
+        context.insert(meal)
+        context.insert(Meal(timestamp: day.addingTimeInterval(60), rawText: "Unknown food"))
+        context.insert(Meal(timestamp: day.addingTimeInterval(-8 * 86400), rawText: "Outside dates"))
+        context.insert(NellCycleDay(dayKey: "2026-01-01", flow: .light, symptoms: [], note: "Private cycle note"))
+        try context.save()
+        let report = try NellPDFReports.snapshot(kind: .nutrition, period: .week, endingOn: end,
+            context: context, calendar: calendar())
+        #expect(report.recordCount == 2)
+        let doc = try #require(PDFDocument(data: NellPDFReports.render(report)))
+        let text = try #require(doc.string)
+        #expect(text.contains("0 kcal"))
+        #expect(text.contains("Not recorded"))
+        #expect(!text.contains("Private meal description"))
+        #expect(!text.contains("Private cycle note"))
+        #expect(!text.contains("Outside dates"))
+        #expect(doc.pageCount >= 1)
+    }
+
+    @Test func trainingReportUsesSavedSetProvenanceAndExplicitDescriptionOptIn() throws {
+        let controller = PersistenceController(inMemory: true)
+        let context = controller.container.mainContext
+        let set = ExerciseSet(exerciseName: "Synthetic squat", reps: 8, weightKilograms: 14)
+        set.individuallyRecorded = true
+        let reconstructed = ExerciseSet(exerciseName: "Synthetic press", reps: 5)
+        reconstructed.individuallyRecorded = false
+        context.insert(WorkoutSession(type: "Synthetic session", sets: [set, reconstructed]))
+        context.insert(ActiveWorkoutSession(titleSnapshot: "Unfinished secret session"))
+        try context.save()
+        let report = try NellPDFReports.snapshot(kind: .training, period: .week, includeDescriptions: true, context: context)
+        let document = try #require(PDFDocument(data: NellPDFReports.render(report)))
+        let text = try #require(document.string)
+        #expect(text.contains("Synthetic squat"))
+        #expect(text.contains("14 kg"))
+        #expect(text.contains("Individually confirmed"))
+        #expect(text.contains("Reconstructed"))
+        #expect(!text.contains("Unfinished secret session"))
+        let privateReport = try NellPDFReports.snapshot(kind: .training, period: .week, context: context)
+        let privatePDF = try #require(PDFDocument(data: NellPDFReports.render(privateReport)))
+        #expect(privatePDF.string?.contains("Synthetic squat") == false)
+    }
+
+    @Test func multiPageReportsRetainFinalRowAndPageFooters() throws {
+        let report = NellPDFReportSnapshot(kind: .nutrition, periodLabel: "Synthetic date range", recordCount: 90,
+            blocks: (0..<90).map { .init(title: "Synthetic row \($0)", detail: "Calories: Not recorded\nProtein: Not recorded\nCarbohydrates: Not recorded\nFat: Not recorded") })
+        let doc = try #require(PDFDocument(data: NellPDFReports.render(report)))
+        #expect(doc.pageCount > 1)
+        #expect(doc.string?.contains("Synthetic row 89") == true)
+        for index in 0..<doc.pageCount {
+            let page = try #require(doc.page(at: index))
+            #expect(page.string?.contains("Page \(index + 1)") == true)
+            #expect(abs(page.bounds(for: .mediaBox).width - 595.28) < 1)
+        }
+    }
+
+    @Test func emptyReportIsValidAndDoesNotInventValues() throws {
+        let controller = PersistenceController(inMemory: true)
+        let report = try NellPDFReports.snapshot(kind: .training, period: .week, context: controller.container.mainContext)
+        #expect(report.recordCount == 0)
+        let doc = try #require(PDFDocument(data: NellPDFReports.render(report)))
+        #expect(doc.string?.contains("No workouts recorded") == true)
+    }
+}

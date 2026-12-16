@@ -58,6 +58,16 @@ struct NellDataControlView: View {
                 }
             }
 
+            NellCard {
+                NavigationLink {
+                    NellPDFReportView()
+                } label: {
+                    Label("Create a PDF report", systemImage: "doc.richtext")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("privacy.pdf.report")
+            }
+
             NellSectionHeader(title: "Choose records", subtitle: "Nothing is selected automatically.")
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {

@@ -25,6 +25,13 @@ struct NellNutritionView: View {
             }
             .buttonStyle(.nellSecondary)
             .accessibilityIdentifier("nutrition.week")
+            NavigationLink {
+                NellPDFReportView(kind: .nutrition)
+            } label: {
+                Label("Nutrition PDF report", systemImage: "doc.richtext")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("nutrition.report")
             recentHistory
         }
         .toolbar {

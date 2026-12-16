@@ -42,6 +42,13 @@ struct NellTrainHomeView: View {
             catalogueShortcut
             planSection
             recentProgress
+            NavigationLink {
+                NellPDFReportView(kind: .training)
+            } label: {
+                Label("Workout PDF report", systemImage: "doc.richtext")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("train.report")
             trainingTools
         }
         .toolbar {

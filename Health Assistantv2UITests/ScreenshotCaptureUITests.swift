@@ -255,14 +255,28 @@ final class ScreenshotCaptureUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Privacy and Safety"].waitForExistence(timeout: 10))
         tapVisible(element(app, "privacy.reset"), in: app, scroll: true)
         XCTAssertTrue(app.navigationBars["Local reset"].waitForExistence(timeout: 10))
-        let confirmation = element(app, "privacy.reset.confirmation")
+        let confirmation = app.textFields["privacy.reset.confirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         XCTAssertFalse(element(app, "privacy.reset.erase").isEnabled)
         capture("28-local-reset-review")
-        tapVisible(confirmation, in: app, scroll: true)
+        tapVisible(confirmation, in: app, scroll: true, avoidBottomOverlay: true)
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         confirmation.typeText("ERASE")
+        XCTAssertEqual(confirmation.value as? String, "ERASE")
         XCTAssertTrue(element(app, "privacy.reset.erase").isEnabled)
         // Do not invoke device authentication or delete records in screenshot CI.
         app.terminate()
+    }
+
+    func testCapturePDFReportSetupAndPreview() throws {
+        let app = launchApp(cycle: true)
+        selectTab(app, identifier: "shell.tab.nutrition")
+        tapVisible(element(app, "nutrition.report"), in: app, scroll: true, avoidBottomOverlay: true)
+        XCTAssertTrue(app.navigationBars["PDF reports"].waitForExistence(timeout: 10))
+        capture("29-pdf-report-options")
+        tapVisible(element(app, "report.prepare"), in: app, scroll: true, avoidBottomOverlay: true)
+        XCTAssertTrue(app.navigationBars["Report preview"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "report.pdf.preview").waitForExistence(timeout: 10))
+        capture("30-nutrition-pdf-preview")
     }
 }
