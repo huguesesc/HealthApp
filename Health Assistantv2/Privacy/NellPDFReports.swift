@@ -181,7 +181,7 @@ enum NellPDFReports {
         var tooLarge = false
         let data = UIGraphicsPDFRenderer(bounds: page, format: format).pdfData { renderer in
             var y: CGFloat = 0
-            func newPage() {
+            @MainActor func newPage() {
                 renderer.beginPage()
                 pages += 1
                 UIColor.white.setFill()
