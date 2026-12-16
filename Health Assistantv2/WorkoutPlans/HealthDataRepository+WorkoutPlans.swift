@@ -70,6 +70,30 @@ extension HealthDataRepository {
         )
     }
 
+    /// Commit the new confirmed plan, location snapshot and all steps together.
+    /// No intermediate save can leave an empty plan or falsely report success.
+    func addConfirmedWorkoutPlan(_ plan: WorkoutPlan, steps: [WorkoutStep],
+                                 location: WorkoutLocation?) throws {
+        guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
+        plan.locationIDSnapshot = location?.id
+        plan.locationNameSnapshot = location?.name
+        plan.locationCategoryRawSnapshot = location?.categoryRaw
+        plan.equipmentSummarySnapshot = location.map { availableEquipmentNames(in: $0).joined(separator: ", ") }
+        plan.updatedAt = .now
+        context.insert(plan)
+        for (index, step) in steps.enumerated() {
+            step.order = index
+            step.plan = plan
+            context.insert(step)
+        }
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
     // MARK: Steps
 
     func addWorkoutStep(_ step: WorkoutStep, to plan: WorkoutPlan) {

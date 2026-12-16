@@ -72,6 +72,20 @@ struct HealthDataRepository {
         persist()
     }
 
+    /// The caller can distinguish a committed log from a failed save.
+    func addWorkoutChecked(_ session: WorkoutSession) throws {
+        guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
+        let event = ActivityEvent(type: .workoutCompleted, detail: session.type)
+        context.insert(session)
+        context.insert(event)
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
     func addSleep(_ entry: SleepEntry) {
         context.insert(entry)
         insertEvent(.sleepLogged)
