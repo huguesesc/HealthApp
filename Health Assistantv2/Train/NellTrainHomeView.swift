@@ -7,6 +7,7 @@ struct NellTrainHomeView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var workoutHistory: [WorkoutSession]
     @Query(sort: \MovementFeedbackEntry.createdAt, order: .reverse) private var feedback: [MovementFeedbackEntry]
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingPlanManager = false
 
     var body: some View {
@@ -15,6 +16,7 @@ struct NellTrainHomeView: View {
                 Text("Train")
                     .font(Theme.FontToken.largeScreenTitle)
                     .foregroundStyle(NellPalette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text("Plans, active workouts and movement feedback in one place.")
                     .font(Theme.FontToken.secondaryBody)
@@ -23,21 +25,31 @@ struct NellTrainHomeView: View {
 
             if let session = resumableSession {
                 activeSessionCard(session)
-            } else if let plan = activePlans.first {
+            } else if let plan = activePlans.first(where: { !$0.orderedSteps.isEmpty }) {
                 nextPlanCard(plan)
             } else {
                 NellEmptyState(
-                    title: "No active workout plan",
-                    message: "Create one manually or ask Nell to draft a plan for review.",
+                    title: activePlans.isEmpty ? "No active workout plan" : "No plan ready to start",
+                    message: activePlans.isEmpty
+                        ? "Create one manually or ask Nell to draft a plan for review."
+                        : "Add movements to a saved plan before starting a workout.",
                     systemImage: "list.clipboard",
                     actionTitle: "Open plan manager",
                     action: { showingPlanManager = true }
                 )
             }
 
+            catalogueShortcut
             planSection
-            trainingTools
             recentProgress
+            NavigationLink {
+                NellPDFReportView(kind: .training)
+            } label: {
+                Label("Workout PDF report", systemImage: "doc.richtext")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("train.report")
+            trainingTools
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -90,11 +102,11 @@ struct NellTrainHomeView: View {
 
                     Label("Continue Workout", systemImage: "play.fill")
                         .font(Theme.FontToken.button)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(NellPalette.onPrimary)
                         .frame(maxWidth: .infinity)
                         .frame(height: NellLayout.primaryButtonHeight)
                         .background(
-                            NellPalette.primary,
+                            Theme.GradientToken.primary(),
                             in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
                         )
                 }
@@ -108,7 +120,7 @@ struct NellTrainHomeView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 HStack {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text("Next Workout")
+                        Text("Recent plan")
                             .font(Theme.FontToken.caption)
                             .foregroundStyle(NellPalette.primary)
                         Text(plan.title)
@@ -210,18 +222,23 @@ struct NellTrainHomeView: View {
         }
     }
 
+    private var catalogueShortcut: some View {
+        NellCard(padding: 0) {
+            toolLink(
+                "Exercise catalogue",
+                detail: "Browse movements and instructions.",
+                symbol: "books.vertical.fill",
+                tint: NellPalette.primary
+            ) { ExerciseCatalogView() }
+            .accessibilityIdentifier("train.catalogue")
+        }
+    }
+
     private var trainingTools: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Training Tools")
             NellCard(padding: 0) {
                 VStack(spacing: 0) {
-                    toolLink(
-                        "Exercise catalogue",
-                        detail: "Search canonical movements, equipment and written guidance.",
-                        symbol: "books.vertical.fill",
-                        tint: NellPalette.primary
-                    ) { ExerciseCatalogView() }
-                    Divider().padding(.leading, 56)
                     toolLink(
                         "Start or continue workout",
                         detail: "Choose a plan or resume a saved session.",
@@ -235,6 +252,7 @@ struct NellTrainHomeView: View {
                         symbol: "clock.arrow.circlepath",
                         tint: NellPalette.primary
                     ) { WorkoutLogView() }
+
                     Divider().padding(.leading, 56)
                     toolLink(
                         "Movement feedback",
@@ -244,13 +262,6 @@ struct NellTrainHomeView: View {
                         symbol: "slider.horizontal.3",
                         tint: NellPalette.amber
                     ) { MovementFeedbackHistoryView() }
-                    Divider().padding(.leading, 56)
-                    toolLink(
-                        "Progress",
-                        detail: "Review factual workout totals and recent activity.",
-                        symbol: "chart.line.uptrend.xyaxis",
-                        tint: NellPalette.nutrition
-                    ) { NellProgressView() }
                 }
             }
         }
@@ -260,7 +271,9 @@ struct NellTrainHomeView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Recent Progress")
             LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())],
+                columns: dynamicTypeSize.isAccessibilitySize
+                    ? [GridItem(.flexible())]
+                    : [GridItem(.flexible()), GridItem(.flexible())],
                 spacing: Theme.Spacing.sm
             ) {
                 NellMetricTile(
@@ -310,6 +323,7 @@ struct NellTrainHomeView: View {
                     .font(.title3)
                     .foregroundStyle(tint)
                     .frame(width: 32)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(title)
                         .font(Theme.FontToken.body)
@@ -323,10 +337,14 @@ struct NellTrainHomeView: View {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(NellPalette.textTertiary)
+                    .accessibilityHidden(true)
             }
             .padding(Theme.Spacing.md)
+            .frame(minHeight: NellLayout.minimumTouchTarget)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 
     private var activePlans: [WorkoutPlan] {

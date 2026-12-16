@@ -3,30 +3,44 @@ import SwiftUI
 
 struct NellNutritionView: View {
     @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
     @State private var showingMealEntry = false
+    @State private var selectedDate = Date.now
+
+    private var isToday: Bool { Calendar.current.isDateInToday(selectedDate) }
+    private var targets: NellNutritionTargets { profiles.first?.nutritionTargets ?? NellNutritionTargets() }
 
     var body: some View {
         NellScreen {
             header
+            dateSelector
             summary
+            NellNutritionTargetsCard(day: daySummary, targets: targets)
             mealTimeline
+            NavigationLink {
+                NellNutritionWeekView(endingOn: selectedDate)
+            } label: {
+                Label("7-day nutrition trends", systemImage: "chart.bar.xaxis")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("nutrition.week")
+            NavigationLink {
+                NellPDFReportView(kind: .nutrition)
+            } label: {
+                Label("Nutrition PDF report", systemImage: "doc.richtext")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("nutrition.report")
             recentHistory
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingMealEntry = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Log a meal")
-            }
-            ToolbarItem(placement: .topBarLeading) {
                 NellSettingsLogoButton()
             }
         }
         .sheet(isPresented: $showingMealEntry) {
-            NavigationStack { MealEntryView() }
+            NavigationStack { MealEntryView(initialDate: isToday ? .now : selectedDate) }
         }
     }
 
@@ -36,8 +50,9 @@ struct NellNutritionView: View {
                 Text("Nutrition")
                     .font(Theme.FontToken.largeScreenTitle)
                     .foregroundStyle(NellPalette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
-                Text("Food and macro tracking based only on what you log.")
+                Text("Your food diary, daily targets and recorded nutrition.")
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
             }
@@ -50,101 +65,163 @@ struct NellNutritionView: View {
                 Label("Log Meal", systemImage: "plus")
                     .labelStyle(.iconOnly)
                     .frame(width: NellLayout.minimumTouchTarget, height: NellLayout.minimumTouchTarget)
-                    .background(NellPalette.primary, in: Circle())
-                    .foregroundStyle(Color.white)
+                    .background(Theme.GradientToken.primary(), in: Circle())
+                    .foregroundStyle(NellPalette.onPrimary)
             }
             .accessibilityLabel("Log a meal")
+            .accessibilityIdentifier("nutrition.logMeal")
         }
     }
 
+    private var dateSelector: some View {
+        NellCard {
+            VStack(spacing: Theme.Spacing.sm) {
+                HStack {
+                    Button { moveDay(-1) } label: {
+                        Image(systemName: "chevron.left")
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Previous day")
+                    Spacer()
+                    DatePicker("Diary date", selection: $selectedDate, in: ...Date.now, displayedComponents: .date)
+                        .labelsHidden()
+                        .accessibilityIdentifier("nutrition.date")
+                    Spacer()
+                    Button { moveDay(1) } label: {
+                        Image(systemName: "chevron.right")
+                            .frame(width: 44, height: 44)
+                    }
+                    .disabled(isToday)
+                    .accessibilityLabel("Next day")
+                }
+                .foregroundStyle(NellPalette.primary)
+                if !isToday {
+                    Button("Back to today") { selectedDate = .now }
+                        .font(Theme.FontToken.secondaryBody.weight(.semibold))
+                }
+            }
+        }
+    }
+
+    private func moveDay(_ offset: Int) {
+        guard let next = Calendar.current.date(byAdding: .day, value: offset, to: selectedDate) else { return }
+        selectedDate = min(next, .now)
+    }
+
+    private var daySummary: NellNutritionDay {
+        NellNutritionDay(date: selectedDate, samples: mealsToday.map { NellNutritionSample(meal: $0) })
+    }
+
     private var summary: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        let today = mealsToday
+        let day = daySummary
+        let calories = day.calories
+        let protein = day.protein
+        let carbs = day.carbs
+        let fat = day.fat
+        let columns = dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.flexible()), GridItem(.flexible())]
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(
-                title: "Today's Summary",
-                subtitle: mealsToday.isEmpty
-                    ? "No meals logged today."
-                    : "Totals from \(mealsToday.count) logged meal(s)."
+                title: isToday ? "Today's Summary" : "Day summary",
+                subtitle: today.isEmpty
+                    ? "No meals logged on this day."
+                    : "Recorded values from \(today.count) logged \(today.count == 1 ? "meal" : "meals")."
             )
 
-            LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: Theme.Spacing.sm
-            ) {
-                NellMetricTile(
-                    title: "Calories",
-                    value: calorieValue,
-                    detail: "Logged total",
-                    systemImage: "flame",
-                    tint: NellPalette.amber
-                )
-                NellMetricTile(
-                    title: "Protein",
-                    value: macroValue(proteinToday),
-                    detail: "Logged total",
-                    systemImage: "circle.hexagongrid",
-                    tint: NellPalette.nutrition
-                )
-                NellMetricTile(
-                    title: "Carbs",
-                    value: macroValue(carbsToday),
-                    detail: "Logged total",
-                    systemImage: "leaf",
-                    tint: NellPalette.primary
-                )
-                NellMetricTile(
-                    title: "Fat",
-                    value: macroValue(fatToday),
-                    detail: "Logged total",
-                    systemImage: "drop",
-                    tint: NellPalette.warning
-                )
+            LazyVGrid(columns: columns, spacing: Theme.Spacing.sm) {
+                metricTile("Calories", metric: calories, unit: "kcal", symbol: "flame", tint: NellPalette.amberInk)
+                metricTile("Protein", metric: protein, unit: "g", symbol: "circle.hexagongrid", tint: NellPalette.nutrition)
+                metricTile("Carbs", metric: carbs, unit: "g", symbol: "leaf", tint: NellPalette.primary)
+                metricTile("Fat", metric: fat, unit: "g", symbol: "drop", tint: NellPalette.warning)
             }
 
-            Text("Nell does not invent a nutrition target. Goals will appear here only after you set them explicitly.")
+            Text("Totals include only recorded values and may be incomplete. An unknown value is not zero.")
                 .font(Theme.FontToken.caption)
                 .foregroundStyle(NellPalette.textTertiary)
         }
     }
 
+    private func metricTile(
+        _ title: String,
+        metric: NellNutritionMetric,
+        unit: String,
+        symbol: String,
+        tint: Color
+    ) -> some View {
+        NellMetricTile(
+            title: title,
+            value: metric.formatted(unit: unit),
+            detail: metric.coverageLabel,
+            systemImage: symbol,
+            tint: tint
+        )
+    }
+
     @ViewBuilder
     private var mealTimeline: some View {
-        NellSectionHeader(title: "Today's Meals")
+        NellSectionHeader(title: isToday ? "Today's Meals" : "Meals on this day")
 
         if mealsToday.isEmpty {
             NellEmptyState(
                 title: "No meals logged",
-                message: "Add a meal manually or ask the lightweight estimator to prepare an editable draft.",
+                message: "Add a meal manually or ask Nell to prepare an editable estimate.",
                 systemImage: "fork.knife",
                 actionTitle: "Log a meal"
             ) {
                 showingMealEntry = true
             }
         } else {
-            NellCard(padding: 0) {
-                VStack(spacing: 0) {
-                    ForEach(Array(mealsToday.enumerated()), id: \.offset) { index, meal in
-                        mealRow(meal)
-                        if index < mealsToday.count - 1 {
-                            Divider().padding(.leading, 50)
-                        }
-                    }
-                }
-            }
+            NellMealRows(meals: mealsToday)
         }
     }
 
     @ViewBuilder
     private var recentHistory: some View {
-        let earlier = meals.filter { !Calendar.current.isDateInToday($0.timestamp) }
-        if !earlier.isEmpty {
-            NellSectionHeader(title: "Recent History")
-            NellCard(padding: 0) {
-                VStack(spacing: 0) {
-                    ForEach(Array(earlier.prefix(8).enumerated()), id: \.offset) { index, meal in
+        let earlier = meals.filter { !Calendar.current.isDate($0.timestamp, inSameDayAs: selectedDate) }
+        NellSectionHeader(title: "Other recent entries")
+
+        if earlier.isEmpty {
+            Text("Meals from other days will appear here.")
+                .font(Theme.FontToken.secondaryBody)
+                .foregroundStyle(NellPalette.textSecondary)
+        } else {
+            NellMealRows(meals: Array(earlier.prefix(8)))
+            NavigationLink {
+                NellMealHistoryView()
+            } label: {
+                Label("View all meals", systemImage: "clock.arrow.circlepath")
+            }
+            .buttonStyle(.nellPrimary)
+        }
+    }
+
+    private var mealsToday: [Meal] {
+        meals.filter { Calendar.current.isDate($0.timestamp, inSameDayAs: selectedDate) }
+    }
+}
+
+/// A single read-only route for both today's records and historical meals.
+private struct NellMealRows: View {
+    let meals: [Meal]
+
+    var body: some View {
+        NellCard(padding: 0) {
+            LazyVStack(spacing: 0) {
+                ForEach(meals, id: \.persistentModelID) { meal in
+                    NavigationLink {
+                        NellMealDetailView(meal: meal)
+                    } label: {
                         mealRow(meal)
-                        if index < min(earlier.count, 8) - 1 {
-                            Divider().padding(.leading, 50)
-                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("View the saved meal and nutrition values")
+
+                    if meal.persistentModelID != meals.last?.persistentModelID {
+                        Divider().padding(.leading, 50)
                     }
                 }
             }
@@ -154,9 +231,10 @@ struct NellNutritionView: View {
     private func mealRow(_ meal: Meal) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.sm) {
             Circle()
-                .fill(mealDotColour(meal))
+                .fill(NellPalette.nutrition)
                 .frame(width: 10, height: 10)
                 .padding(.top, 6)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(meal.rawText)
@@ -164,54 +242,151 @@ struct NellNutritionView: View {
                     .foregroundStyle(NellPalette.textPrimary)
                     .lineLimit(2)
 
-                Text(meal.timestamp, format: .dateTime.weekday(.abbreviated).hour().minute())
+                Text(meal.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textTertiary)
             }
 
             Spacer(minLength: Theme.Spacing.xs)
 
-            if let calories = meal.calories {
-                Text("\(calories) kcal")
-                    .font(Theme.FontToken.caption)
-                    .foregroundStyle(NellPalette.textSecondary)
-            }
+            Text(NellNutritionMetric([meal.calories.map(Double.init)]).formatted(unit: "kcal"))
+                .font(Theme.FontToken.caption)
+                .foregroundStyle(NellPalette.textSecondary)
+                .accessibilityLabel(
+                    meal.calories.map { $0 >= 0 } == true
+                        ? "\(meal.calories ?? 0) kilocalories recorded"
+                        : "Calories not recorded"
+                )
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(NellPalette.textTertiary)
+                .accessibilityHidden(true)
         }
         .padding(Theme.Spacing.md)
-        .accessibilityElement(children: .combine)
+        .frame(minHeight: NellLayout.minimumTouchTarget)
+        .contentShape(Rectangle())
     }
+}
 
-    private var mealsToday: [Meal] {
-        meals.filter { Calendar.current.isDateInToday($0.timestamp) }
-    }
+private struct NellMealHistoryView: View {
+    @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
 
-    private var calorieValue: String {
-        let values = mealsToday.compactMap(\.calories)
-        guard !values.isEmpty else { return "—" }
-        return "\(values.reduce(0, +))"
-    }
-
-    private var proteinToday: Double? { sum(mealsToday.compactMap(\.proteinGrams)) }
-    private var carbsToday: Double? { sum(mealsToday.compactMap(\.carbsGrams)) }
-    private var fatToday: Double? { sum(mealsToday.compactMap(\.fatGrams)) }
-
-    private func sum(_ values: [Double]) -> Double? {
-        values.isEmpty ? nil : values.reduce(0, +)
-    }
-
-    private func macroValue(_ value: Double?) -> String {
-        guard let value else { return "—" }
-        return "\(Int(value.rounded())) g"
-    }
-
-    private func mealDotColour(_ meal: Meal) -> Color {
-        let hour = Calendar.current.component(.hour, from: meal.timestamp)
-        switch hour {
-        case 5..<11: return NellPalette.nutrition
-        case 11..<16: return NellPalette.amber
-        case 16..<22: return NellPalette.primary
-        default: return NellPalette.sleep
+    var body: some View {
+        NellScreen {
+            if meals.isEmpty {
+                NellEmptyState(
+                    title: "No meals logged",
+                    message: "Your saved meals will appear here.",
+                    systemImage: "fork.knife"
+                )
+            } else {
+                NellMealRows(meals: meals)
+            }
         }
+        .navigationTitle("Meal history")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct NellMealDetailView: View {
+    let meal: Meal
+    @State private var repeating = false
+
+    private var ingredients: [MealItemBreakdown] {
+        guard let json = meal.itemBreakdownJSON else { return [] }
+        return (try? JSONDecoder().decode([MealItemBreakdown].self, from: Data(json.utf8))) ?? []
+    }
+
+    var body: some View {
+        NellScreen {
+            NellCard {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text(meal.rawText)
+                        .font(Theme.FontToken.navigationTitle)
+                        .foregroundStyle(NellPalette.textPrimary)
+                    Text(meal.timestamp, format: .dateTime.month(.wide).day().year().hour().minute())
+                        .font(Theme.FontToken.secondaryBody)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+            }
+
+            NellSectionHeader(title: "Saved nutrition values")
+            NellCard {
+                VStack(spacing: Theme.Spacing.sm) {
+                    valueRow("Calories", value: meal.calories.map(Double.init), unit: "kcal")
+                    Divider()
+                    valueRow("Protein", value: meal.proteinGrams, unit: "g")
+                    Divider()
+                    valueRow("Carbohydrates", value: meal.carbsGrams, unit: "g")
+                    Divider()
+                    valueRow("Fat", value: meal.fatGrams, unit: "g")
+                }
+            }
+
+            if !ingredients.isEmpty {
+                NellSectionHeader(title: "Estimated ingredient breakdown", subtitle: "Original AI portion assumptions, not verified measurements.")
+                NellCard {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        ForEach(Array(ingredients.enumerated()), id: \.offset) { index, ingredient in
+                            if index > 0 { Divider() }
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                                    Text(ingredient.food).font(Theme.FontToken.cardTitle)
+                                    if let quantity = ingredient.quantity {
+                                        Text(quantity).font(Theme.FontToken.caption)
+                                            .foregroundStyle(NellPalette.textSecondary)
+                                    }
+                                    if let grams = ingredient.grams, grams.isFinite, grams >= 0 {
+                                        Text(NellNutritionMetric([grams]).formatted(unit: "g"))
+                                            .font(Theme.FontToken.caption)
+                                            .foregroundStyle(NellPalette.textSecondary)
+                                    }
+                                }
+                                Spacer()
+                                Text(NellNutritionMetric([ingredient.calories.map(Double.init)]).formatted(unit: "kcal"))
+                                    .font(Theme.FontToken.secondaryBody)
+                                    .foregroundStyle(NellPalette.textSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button { repeating = true } label: {
+                Label("Log this meal again", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.nellPrimary)
+            .accessibilityIdentifier("nutrition.repeat")
+
+            if let note = meal.uncertaintyNote, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                NellSectionHeader(title: "Estimate note")
+                NellCard {
+                    Text(note)
+                        .font(Theme.FontToken.body)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+            }
+
+            Text("Values may include estimates. Missing values were not recorded.")
+                .font(Theme.FontToken.caption)
+                .foregroundStyle(NellPalette.textSecondary)
+        }
+        .navigationTitle("Meal details")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $repeating) {
+            NavigationStack { MealEntryView(repeating: NellMealRepeatDraft(meal: meal)) }
+        }
+    }
+
+    private func valueRow(_ title: String, value: Double?, unit: String) -> some View {
+        let metric = NellNutritionMetric([value])
+        return LabeledContent(title) {
+            Text(metric.total == nil ? "Not recorded" : metric.formatted(unit: unit))
+                .foregroundStyle(NellPalette.textSecondary)
+        }
+        .font(Theme.FontToken.body)
+        .foregroundStyle(NellPalette.textPrimary)
+        .accessibilityElement(children: .combine)
     }
 }
 

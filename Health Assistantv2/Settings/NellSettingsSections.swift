@@ -53,6 +53,24 @@ struct NellProfilePreferencesView: View {
 
             Section {
                 NavigationLink {
+                    NellPersonalHealthSettingsView()
+                } label: {
+                    Label("About you", systemImage: "person.text.rectangle")
+                }
+                .accessibilityIdentifier("settings.personalHealth")
+                NavigationLink {
+                    NellCycleView()
+                } label: {
+                    Label("Cycle tracking and records", systemImage: "calendar.badge.clock")
+                }
+            } header: {
+                Text("Personal health")
+            } footer: {
+                Text("Sex and birth year are optional. Cycle tracking is opt-in and can be managed here at any time.")
+            }
+
+            Section {
+                NavigationLink {
                     ProfileView()
                 } label: {
                     Label("Edit coaching profile", systemImage: "list.clipboard")
@@ -85,7 +103,7 @@ struct NellProfilePreferencesView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Personalisation")
     }
 }
@@ -125,7 +143,7 @@ struct NellAppearanceSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Appearance")
     }
 }
@@ -136,10 +154,40 @@ struct NellPrivacySettingsView: View {
             Section("Local data") {
                 Label("Health, nutrition and training records are stored locally by default.", systemImage: "iphone")
                 Label("Connected service keys are stored in the device Keychain.", systemImage: "key.horizontal")
+                NavigationLink {
+                    NellDevicePrivacyView()
+                } label: {
+                    Label("App lock and screen privacy", systemImage: "lock.rectangle")
+                }
+                .accessibilityIdentifier("privacy.device")
+                NavigationLink {
+                    NellDataControlView()
+                } label: {
+                    Label("Your data and export", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("privacy.data")
+                NavigationLink {
+                    NellDataResetView()
+                } label: {
+                    Label("Erase local health records", systemImage: "trash")
+                }
+                .accessibilityIdentifier("privacy.reset")
+            }
+
+            Section("Connected AI") {
+                Text("Offline mode never sends model requests. Connecting an AI provider requires separate permission for messages and optional saved context, including health, nutrition, training, profile notes and compact Apple Health summaries.")
+                Text("Direct provider keys are a development-only experiment. Provider policies govern retention of transmitted data; disconnecting cannot recall information already sent.")
+                NavigationLink("Manage AI permissions") { NellAIConnectionView() }
+                NavigationLink("View local usage estimates") { NellAIUsageView() }
+            }
+
+            Section("Sensitive personal information") {
+                Text("Sex and approximate age require both saved-context permission for the active provider and the separate personal-health sharing option. Turning it off stops future profile reads from including these fields; previously shared messages may remain in the conversation or service records.")
+                Text("Cycle records remain in Nell's local database and are not automatically sent to the Coach. Turning off tracking hides its daily shortcuts; you can review or delete past records in Personalisation.")
             }
 
             Section("Apple Health") {
-                Text("Apple Health access is optional. Nell requests permission through iOS and uses compact summaries for the daily overview and Coach context.")
+                Text("Apple Health access is optional. Nell requests permission through iOS. The daily overview is local; sending compact summaries to Coach requires separate AI context permission.")
                 Text("Permissions can be changed at any time in the Health app or iPhone Settings.")
             }
 
@@ -149,7 +197,7 @@ struct NellPrivacySettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Privacy and Safety")
     }
 }

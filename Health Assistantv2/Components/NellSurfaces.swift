@@ -21,7 +21,7 @@ struct NellScreen<Content: View>: View {
             .padding(.top, Theme.Spacing.sm)
             .padding(.bottom, Theme.Size.tabBarHeight + Theme.Spacing.xl)
         }
-        .background(NellPalette.background)
+        .background(Theme.GradientToken.screen)
     }
 }
 
@@ -42,7 +42,7 @@ struct NellCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                NellPalette.surface,
+                Theme.GradientToken.surface,
                 in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
             )
             .overlay {
@@ -70,8 +70,8 @@ struct NellFeaturedCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack {
-                    NellPalette.surface
-                    tint.opacity(Theme.Opacity.subtleTint)
+                    Theme.GradientToken.surface
+                    Theme.GradientToken.featuredTint(tint)
                 }
                 .clipShape(
                     RoundedRectangle(
@@ -99,6 +99,7 @@ struct NellSectionHeader: View {
                 Text(title)
                     .font(Theme.FontToken.sectionTitle)
                     .foregroundStyle(NellPalette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 if let subtitle {
                     Text(subtitle)
@@ -119,6 +120,7 @@ struct NellSectionHeader: View {
 }
 
 struct NellMetricTile: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let value: String
     var detail: String?
@@ -135,26 +137,26 @@ struct NellMetricTile: View {
                 Text(title)
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textSecondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Text(value)
                 .font(Theme.FontToken.metric)
                 .foregroundStyle(NellPalette.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.65)
 
             if let detail {
                 Text(detail)
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textTertiary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
         .background(
-            NellPalette.surface,
+            Theme.GradientToken.surface,
             in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
         )
         .overlay {

@@ -7,16 +7,16 @@ struct NellPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.FontToken.button)
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Theme.ColorToken.onBrandPrimary)
             .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Spacing.sm)
             .frame(minHeight: NellLayout.primaryButtonHeight)
             .padding(.horizontal, Theme.Spacing.md)
             .background(
-                isEnabled
-                    ? (configuration.isPressed
-                        ? Theme.ColorToken.brandPrimaryPressed
-                        : Theme.ColorToken.brandPrimary)
-                    : Theme.ColorToken.brandPrimary.opacity(Theme.Opacity.disabled),
+                Theme.GradientToken.primary(
+                    pressed: configuration.isPressed,
+                    enabled: isEnabled
+                ),
                 in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
             )
             .scaleEffect(reduceMotion || !configuration.isPressed
@@ -40,6 +40,7 @@ struct NellSecondaryButtonStyle: ButtonStyle {
                 ? Theme.ColorToken.brandPrimary
                 : Theme.ColorToken.textTertiary)
             .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Spacing.sm)
             .frame(minHeight: NellLayout.primaryButtonHeight)
             .padding(.horizontal, Theme.Spacing.md)
             .background(
@@ -69,8 +70,9 @@ struct NellDestructiveButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.FontToken.button)
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Theme.ColorToken.onDestructive)
             .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Spacing.sm)
             .frame(minHeight: NellLayout.primaryButtonHeight)
             .padding(.horizontal, Theme.Spacing.md)
             .background(
@@ -96,6 +98,7 @@ struct NellTextField: View {
 
             TextField(prompt ?? title, text: $text, axis: axis)
                 .lineLimit(lineLimit)
+                .accessibilityLabel(title)
                 .font(Theme.FontToken.body)
                 .foregroundStyle(NellPalette.textPrimary)
                 .padding(.horizontal, Theme.Spacing.md)
@@ -151,10 +154,11 @@ struct NellStatusChip: View {
             if showsSymbol {
                 Image(systemName: tone.symbol)
                     .font(.caption2)
+                    .accessibilityHidden(true)
             }
             Text(title)
                 .font(Theme.FontToken.caption)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(tone.colour)
         .padding(.horizontal, Theme.Spacing.sm)

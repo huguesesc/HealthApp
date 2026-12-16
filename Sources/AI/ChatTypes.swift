@@ -15,6 +15,7 @@ struct ChatToolCall: Sendable, Equatable {
     let name: String
     /// The tool input as a raw JSON object string.
     let inputJSON: String
+    var providerMetadataJSON: String? = nil
 }
 
 /// One content block within a turn.
@@ -28,6 +29,7 @@ enum ChatContent: Sendable, Equatable {
 struct ChatTurn: Sendable, Equatable {
     let role: ChatRole
     let content: [ChatContent]
+    var providerMetadataJSON: String? = nil
 }
 
 /// A tool the model may call. `inputSchemaJSON` is a raw JSON Schema object string.
@@ -41,4 +43,5 @@ struct ChatToolDef: Sendable, Equatable {
 struct ChatReply: Sendable, Equatable {
     let text: String
     let toolCalls: [ChatToolCall]
+    var providerMetadataJSON: String? = nil
 }

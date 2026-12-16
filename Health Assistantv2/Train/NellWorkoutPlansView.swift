@@ -21,6 +21,12 @@ struct NellWorkoutPlansView: View {
                     message: "Create a plan manually or ask Nell to prepare an editable draft.",
                     systemImage: "list.clipboard"
                 )
+                NavigationLink {
+                    WorkoutPlansView()
+                } label: {
+                    Label("Create or manage plans", systemImage: "plus.circle")
+                }
+                .buttonStyle(.nellPrimary)
             } else {
                 ForEach(activePlans, id: \.id) { plan in
                     NavigationLink { NellWorkoutPlanDetailView(plan: plan) } label: {
@@ -32,8 +38,8 @@ struct NellWorkoutPlansView: View {
 
             if !archivedPlans.isEmpty {
                 NellSectionHeader(title: "Archived")
-                ForEach(archivedPlans.prefix(5), id: \.id) { plan in
-                    NavigationLink { WorkoutPlanEditorView(plan: plan) } label: {
+                ForEach(archivedPlans, id: \.id) { plan in
+                    NavigationLink { NellWorkoutPlanDetailView(plan: plan) } label: {
                         NellCard {
                             HStack {
                                 Image(systemName: "archivebox")
@@ -117,6 +123,14 @@ struct NellWorkoutPlanDetailView: View {
         NellScreen {
             planHeader
 
+            if plan.isArchived {
+                NellCard {
+                    Label("Archived plan — open Edit to restore it before starting.", systemImage: "archivebox")
+                        .font(Theme.FontToken.secondaryBody)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+            }
+
             if let firstStep = plan.orderedSteps.first {
                 WorkoutMotionView(
                     title: firstStep.title,
@@ -135,7 +149,7 @@ struct NellWorkoutPlanDetailView: View {
             } else {
                 NellSectionHeader(
                     title: "Exercises",
-                    subtitle: "Tap a movement to view its start and finish guide."
+                    subtitle: "Tap a movement to review its saved targets and available guidance."
                 )
 
                 NellCard(padding: 0) {
@@ -145,7 +159,7 @@ struct NellWorkoutPlanDetailView: View {
                                 HStack(spacing: Theme.Spacing.sm) {
                                     Text("\(index + 1)")
                                         .font(Theme.FontToken.caption.monospacedDigit())
-                                        .foregroundStyle(Color.white)
+                                        .foregroundStyle(NellPalette.onPrimary)
                                         .frame(width: 24, height: 24)
                                         .background(NellPalette.primary, in: Circle())
                                     WorkoutMotionRow(
@@ -165,6 +179,14 @@ struct NellWorkoutPlanDetailView: View {
                     }
                 }
             }
+
+            NavigationLink {
+                NellPDFReportView(kind: .programme, planID: plan.id)
+            } label: {
+                Label("Printable workout programme", systemImage: "doc.richtext")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("train.plan.pdf")
 
             if !plan.orderedSteps.isEmpty, !plan.isArchived {
                 NavigationLink { NellActiveWorkoutLauncherView(plan: plan) } label: {
@@ -300,7 +322,7 @@ struct NellExerciseDetailView: View {
                     }
                     Text(step.instruction?.isEmpty == false
                         ? step.instruction!
-                        : "Follow the motion guide and use the plan's targets. Stop or adjust when the movement does not feel appropriate for you.")
+                        : "No written instruction was saved for this movement. Review the plan's targets and seek guidance if you are unsure of the technique.")
                         .font(Theme.FontToken.secondaryBody)
                         .foregroundStyle(NellPalette.textSecondary)
                 }

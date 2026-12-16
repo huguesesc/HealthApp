@@ -16,6 +16,9 @@ on:
       - "feature/nell-exercise-catalog-location-context"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: nell-${{ github.ref }}
   cancel-in-progress: true
@@ -26,10 +29,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Scan tracked source and reachable Git history for likely credentials
+        run: python -B scripts/nell_ai_secret_check.py --history
+
+      - name: Credential scanner regression tests
+        run: python -B -m unittest scripts.tests.test_nell_ai_secret_check -v
 
       - name: Install tooling dependencies
         run: pip install -r scripts/exercise_catalog_requirements.txt
@@ -125,6 +136,55 @@ jobs:
           name: ios-failure-diagnostics
           path: |
             /tmp/nell-ci.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ios-release-policy:
+    name: iOS Release build + offline policy (macOS)
+    runs-on: macos-15
+    needs: catalogue-tooling
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          set -euo pipefail
+          CANDIDATE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "${CANDIDATE}"
+          xcodebuild -version
+
+      - name: Discover an available iPhone simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+          LINE=$(xcrun simctl list devices available | grep "iPhone" | head -1 || true)
+          if [ -z "${LINE}" ]; then
+            echo "::error::No available iPhone simulator found"
+            exit 1
+          fi
+          UDID=$(echo "${LINE}" | grep -Eo "[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}")
+          echo "udid=${UDID}" >> "$GITHUB_OUTPUT"
+
+      - name: Release build and explicit provider lockout tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project "Health Assistantv2.xcodeproj" \
+            -scheme "Health Assistantv2" \
+            -configuration Release \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
+            -only-testing:"Health Assistantv2Tests/NellReleasePolicyTests" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath /tmp/nell-release-policy \
+            -resultBundlePath /tmp/nell-release-policy.xcresult \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO ENABLE_TESTABILITY=YES
+
+      - name: Upload Release policy diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nell-release-policy-diagnostics
+          path: /tmp/nell-release-policy.xcresult
           if-no-files-found: ignore
           retention-days: 7
 

@@ -8,9 +8,7 @@ struct SettingsView: View {
 
     @AppStorage("nell.onboarding.completed") private var onboardingComplete = false
 
-    @State private var draftKey = ""
-    @State private var hasStoredKey = APIKeyStore.read()?.isEmpty == false
-    @State private var justSaved = false
+    @AppStorage(NellAIConnection.consentKey) private var aiConsentData = Data()
     @State private var isHealthSyncing = false
     @State private var healthStatus = "Not connected yet."
 
@@ -24,12 +22,17 @@ struct SettingsView: View {
         Form {
             profileSection
             experienceSection
+            NavigationLink {
+                NellWorkoutActivitySettingsView()
+            } label: {
+                Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
+            }
             coachConnectionSection
             appleHealthSection
             privacySection
         }
         .scrollContentBackground(.hidden)
-        .background(NellPalette.groupedBackground)
+        .background(Theme.GradientToken.grouped)
         .navigationTitle("Settings")
     }
 
@@ -40,6 +43,7 @@ struct SettingsView: View {
             } label: {
                 Label("Personalisation and profile", systemImage: "person.crop.circle")
             }
+            .accessibilityIdentifier("settings.profile")
 
             NavigationLink {
                 WorkoutLocationsView()
@@ -66,35 +70,37 @@ struct SettingsView: View {
     }
 
     private var coachConnectionSection: some View {
-        Section {
-            SecureField("sk-ant-…", text: $draftKey)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            Button("Save key", action: save)
-                .disabled(trimmedKey.isEmpty)
-
-            if hasStoredKey {
-                Label("A key is saved on this device.", systemImage: "checkmark.seal")
-                    .foregroundStyle(NellPalette.primary)
-                Button("Clear key", role: .destructive, action: clear)
-            } else {
-                Label("No key saved yet.", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(NellPalette.textSecondary)
+        let _ = aiConsentData
+        return Section {
+            NavigationLink {
+                NellAIConnectionView()
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("AI connection")
+                        Text(NellAIConnection.active?.provider.name ?? "Offline")
+                            .font(Theme.FontToken.caption)
+                            .foregroundStyle(NellPalette.textSecondary)
+                    }
+                } icon: { Image(systemName: "key.horizontal") }
             }
-
-            if justSaved {
-                Text("Saved.")
-                    .font(Theme.FontToken.caption)
-                    .foregroundStyle(NellPalette.primary)
+            .accessibilityIdentifier("settings.ai.connection")
+            NavigationLink {
+                NellAIUsageView()
+            } label: {
+                Label("AI usage and budget", systemImage: "chart.bar.xaxis")
             }
+            .accessibilityIdentifier("settings.ai.usage")
+            NavigationLink {
+                NellAISetupGuideView()
+            } label: {
+                Label("AI setup guide", systemImage: "book.closed")
+            }
+            .accessibilityIdentifier("settings.ai.guide")
         } header: {
             Text("Coach connection")
         } footer: {
-            Text(
-                "A connected Coach key is optional. Usage is billed to your service account. "
-                    + "The key is stored in this device's Keychain, never in Nell's files."
-            )
+            Text("AI is optional. No Nell subscription or payments. Manual health and workout logging remain available offline.")
         }
     }
 
@@ -127,7 +133,7 @@ struct SettingsView: View {
         } footer: {
             Text(
                 "Nell reads Apple Health activity, workouts, sleep and heart summaries for personal coaching. "
-                    + "Raw HealthKit samples stay on device; only compact daily summaries are used by the Coach."
+                    + "Raw HealthKit samples stay on device. Compact summaries reach an AI provider only after separate permission to share saved context."
             )
         }
     }
@@ -139,6 +145,7 @@ struct SettingsView: View {
             } label: {
                 Label("Privacy and safety", systemImage: "lock.shield")
             }
+            .accessibilityIdentifier("settings.privacy")
 
             NavigationLink {
                 NellAboutView()
@@ -150,25 +157,6 @@ struct SettingsView: View {
                 .font(Theme.FontToken.caption)
                 .foregroundStyle(NellPalette.textSecondary)
         }
-    }
-
-    private var trimmedKey: String {
-        draftKey.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func save() {
-        let key = trimmedKey
-        guard !key.isEmpty else { return }
-        APIKeyStore.save(key)
-        draftKey = ""
-        hasStoredKey = true
-        justSaved = true
-    }
-
-    private func clear() {
-        APIKeyStore.clear()
-        hasStoredKey = false
-        justSaved = false
     }
 
     private func connectAppleHealth() {
@@ -188,10 +176,15 @@ struct SettingsView: View {
     private func syncAppleHealth() {
         isHealthSyncing = true
         healthStatus = "Syncing recent Apple Health data…"
+        let generation = NellLocalDataGeneration.current
         Task { @MainActor in
+            defer { isHealthSyncing = false }
             do {
                 try await healthKit.requestAuthorization()
+                guard generation == NellLocalDataGeneration.current else { return }
                 let imports = try await healthKit.fetchDailyImports(days: 30)
+                // Never re-create erased records from a pre-reset import.
+                guard generation == NellLocalDataGeneration.current else { return }
                 repo.applyHealthImports(imports)
                 _ = repo.refreshTodayRollup()
                 healthStatus = imports.isEmpty
@@ -200,7 +193,6 @@ struct SettingsView: View {
             } catch {
                 healthStatus = Self.describeHealthError(error)
             }
-            isHealthSyncing = false
         }
     }
 

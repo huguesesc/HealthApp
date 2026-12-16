@@ -111,7 +111,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Connect the assistant")
                         .font(.subheadline.weight(.semibold))
-                    Text("Add your Claude API key once in Settings — everything else works offline.")
+                    Text("Choose an AI connection in Settings. Manual features work offline.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
@@ -367,33 +367,31 @@ struct DashboardView: View {
     private func generateSummary() {
         errorMessage = nil
         guard hasKey else {
-            errorMessage = "Add your Claude API key in Settings first."
+            errorMessage = "Connect an AI provider in Settings first."
+            return
+        }
+        guard NellAIConnection.active?.savedContext == true else {
+            errorMessage = AIErrorMessage.describe(AIClientError.contextNotAuthorized, operation: "summary")
             return
         }
         isGenerating = true
+        let generation = NellLocalDataGeneration.current
         Task { @MainActor in
+            defer { isGenerating = false }
             do {
+                guard generation == NellLocalDataGeneration.current else { return }
                 let context = repo.todayContext()
                 let result = try await AIClientFactory.makeDefault().summarizeDay(context)
+                guard generation == NellLocalDataGeneration.current else { return }
                 repo.saveTodaySummary(result)
             } catch {
                 errorMessage = Self.describe(error)
             }
-            isGenerating = false
         }
     }
 
     private static func describe(_ error: Error) -> String {
-        switch error {
-        case AIClientError.missingAPIKey:
-            return "No API key found. Add one in Settings."
-        case let AIClientError.badResponse(statusCode, _):
-            return statusCode == 401
-                ? "API key was rejected (401). Re-check it in Settings."
-                : "The AI service returned an error (\(statusCode))."
-        default:
-            return "Couldn't generate a summary. Check your connection and try again."
-        }
+        AIErrorMessage.describe(error, operation: "summary")
     }
 }
 

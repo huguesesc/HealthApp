@@ -118,6 +118,7 @@ struct ExerciseMediaView: View {
     private let imageLoader: (String) -> UIImage?
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showingPosePlayback = false
 
     init(
         media: [ExerciseMediaDefinition]?,
@@ -157,18 +158,45 @@ struct ExerciseMediaView: View {
     @ViewBuilder
     private func pageContent(_ pages: [ExerciseMediaPage]) -> some View {
         if pages.count == 1, let page = pages.first {
-            image(for: page, pageNumber: nil, pageCount: 1)
-                .frame(maxWidth: .infinity, maxHeight: maximumHeight)
-        } else {
-            TabView {
-                ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                    image(for: page, pageNumber: index + 1, pageCount: pages.count)
-                        .padding(.bottom, Theme.Spacing.sm)
+            VStack(spacing: Theme.Spacing.sm) {
+                image(for: page, pageNumber: nil, pageCount: 1)
+                    .frame(maxWidth: .infinity, maxHeight: maximumHeight)
+                if presentation == .hero,
+                   let frames = NellPosePlaybackFrames.composite(page: page, loader: imageLoader) {
+                    Button { showingPosePlayback = true } label: {
+                        Label("Play pose preview", systemImage: "play.circle")
+                    }
+                    .buttonStyle(.nellSecondary)
+                    .accessibilityIdentifier("exercise.pose.playback")
+                    .sheet(isPresented: $showingPosePlayback) {
+                        NavigationStack {
+                            NellPosePlaybackView(title: fallbackTitle, frames: frames)
+                        }
+                    }
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .automatic))
-            .frame(maxWidth: .infinity)
-            .frame(height: maximumHeight)
+        } else {
+            VStack(spacing: Theme.Spacing.sm) {
+                TabView {
+                    ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+                        image(for: page, pageNumber: index + 1, pageCount: pages.count)
+                            .padding(.bottom, Theme.Spacing.sm)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .automatic))
+                .frame(maxWidth: .infinity)
+                .frame(height: maximumHeight)
+                if presentation == .hero,
+                   let frames = NellPosePlaybackFrames.sequence(pages: pages, loader: imageLoader) {
+                    Button { showingPosePlayback = true } label: {
+                        Label("Play movement frames", systemImage: "play.circle")
+                    }
+                    .buttonStyle(.nellSecondary)
+                    .sheet(isPresented: $showingPosePlayback) {
+                        NavigationStack { NellPosePlaybackView(title: fallbackTitle, frames: frames) }
+                    }
+                }
+            }
         }
     }
 

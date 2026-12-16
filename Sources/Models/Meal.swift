@@ -17,6 +17,8 @@ final class Meal {
     var confidence: Double?
     /// Free-text caveat, e.g. portion-size uncertainty.
     var uncertaintyNote: String?
+    /// Original AI portion assumptions, retained only on confirmed proposals.
+    var itemBreakdownJSON: String?
 
     init(timestamp: Date = .now, rawText: String) {
         self.timestamp = timestamp

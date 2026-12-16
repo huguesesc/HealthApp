@@ -34,6 +34,24 @@ enum NellScreenshotDemo {
             experienceLevel: .beginner
         )
         profile.generalPreferences = "Prefers short morning sessions."
+        if ProcessInfo.processInfo.arguments.contains("-nell-cycle-demo") {
+            profile.sexForHealthRaw = NellSexForHealth.female.rawValue
+            profile.birthYear = 1998
+            profile.birthDateKey = "1998-05-14"
+            profile.cycleTrackingEnabled = true
+            profile.nutritionCalorieTarget = 2200
+            profile.nutritionProteinTarget = 110
+            for (offset, flow) in [(5, NellCycleFlow.moderate), (4, .heavy), (3, .light), (2, .none)] {
+                if let date = calendar.date(byAdding: .day, value: -offset, to: now) {
+                    context.insert(NellCycleDay(
+                        dayKey: NellCycleDate.key(for: date),
+                        flow: flow,
+                        symptoms: offset == 4 ? [.cramps, .fatigue] : [],
+                        note: nil
+                    ))
+                }
+            }
+        }
         context.insert(profile)
 
         let home = WorkoutLocation(name: "Home", category: .home)
@@ -53,19 +71,35 @@ enum NellScreenshotDemo {
             EquipmentItem(name: "Yoga mat", category: .yogaMat, location: home)
         )
 
-        // Today's meals.
-        context.insert(
-            Meal(
-                timestamp: calendar.date(byAdding: .hour, value: -3, to: now) ?? now,
-                rawText: "Overnight oats with blueberries"
-            )
+        // Use today's calendar boundary so these remain today's meals even
+        // when CI runs around midnight. One complete and one unknown estimate
+        // exercise the partial-coverage UI; the saved chat proposal agrees.
+        let startOfToday = calendar.startOfDay(for: now)
+        let oatsDate = max(startOfToday, now.addingTimeInterval(-3 * 3600))
+        let eggsDate = max(startOfToday, now.addingTimeInterval(-3600))
+        context.insert(Meal(timestamp: oatsDate, rawText: "Overnight oats with blueberries"))
+        let eggs = Meal(timestamp: eggsDate, rawText: "Two eggs and toast")
+        eggs.calories = 297
+        eggs.proteinGrams = 17.6
+        eggs.carbsGrams = 27.7
+        eggs.fatGrams = 11.5
+        eggs.uncertaintyNote = "Portions are approximate."
+        context.insert(eggs)
+        let yesterday = Meal(
+            timestamp: calendar.date(byAdding: .day, value: -1, to: now) ?? now,
+            rawText: "Chicken, rice and vegetables"
         )
-        context.insert(
-            Meal(
-                timestamp: calendar.date(byAdding: .hour, value: -1, to: now) ?? now,
-                rawText: "Two eggs and toast"
-            )
-        )
+        yesterday.calories = 520
+        yesterday.proteinGrams = 38
+        context.insert(yesterday)
+        if ProcessInfo.processInfo.arguments.contains("-nell-cycle-demo") {
+            for (offset, description, kcal, protein) in [(2, "Salmon and potatoes", 640, 36.0), (3, "Chicken, lentils and vegetables", 710, 45.0), (4, "Pasta and tuna", 580, 32.0), (5, "Yoghurt, oats and fruit", 410, 19.0)] {
+                let entry = Meal(timestamp: calendar.date(byAdding: .day, value: -offset, to: now) ?? now, rawText: description)
+                entry.calories = kcal
+                entry.proteinGrams = protein
+                context.insert(entry)
+            }
+        }
 
         // Last night's sleep.
         context.insert(
@@ -100,7 +134,24 @@ enum NellScreenshotDemo {
             order: 0
         )
         squatSet.session = yesterdayWorkout
+        squatSet.individuallyRecorded = true
         context.insert(squatSet)
+        for (order, reps, weight) in [(2, 10, 12.0), (3, 8, 12.0)] {
+            let set = ExerciseSet(exerciseName: "Goblet squat", exerciseIDSnapshot: "dumbbell.goblet_squat", reps: reps, weightKilograms: weight, order: order)
+            set.individuallyRecorded = true
+            set.session = yesterdayWorkout
+            context.insert(set)
+        }
+        for (offset, load) in [(21, 8.0), (14, 10.0), (7, 12.0)] {
+            let workout = WorkoutSession(date: calendar.date(byAdding: .day, value: -offset, to: now) ?? now, type: "Full-body strength", durationMinutes: 34, perceivedEffort: 6)
+            context.insert(workout)
+            for order in 0..<3 {
+                let set = ExerciseSet(exerciseName: "Goblet squat", exerciseIDSnapshot: "dumbbell.goblet_squat", reps: 10 - order, weightKilograms: load, order: order)
+                set.individuallyRecorded = true
+                set.session = workout
+                context.insert(set)
+            }
+        }
         let pushUpSet = ExerciseSet(
             exerciseName: "Push-up",
             exerciseIDSnapshot: "bodyweight.push_up",
@@ -134,11 +185,12 @@ enum NellScreenshotDemo {
             WorkoutStep(
                 order: 1,
                 type: .exercise,
-                exerciseIDSnapshot: "bodyweight.squat",
-                title: "Bodyweight squat",
+                exerciseIDSnapshot: "dumbbell.goblet_squat",
+                title: "Goblet squat",
                 instruction: "Lower with control and keep the heels grounded.",
                 sets: 3,
                 reps: 10,
+                targetWeightKilograms: 14,
                 restSeconds: 60,
                 plan: plan
             )
@@ -166,7 +218,8 @@ enum NellScreenshotDemo {
             goalSnapshot: "Build strength",
             locationNameSnapshot: "Home",
             targetEffortSnapshot: 6,
-            currentStepIndex: 1
+            currentStepIndex: 1,
+            activeSegmentStartedAt: now.addingTimeInterval(-14 * 60)
         )
         context.insert(session)
         context.insert(
@@ -180,21 +233,25 @@ enum NellScreenshotDemo {
                 session: session
             )
         )
-        context.insert(
-            ActiveWorkoutStep(
-                order: 1,
-                type: .exercise,
-                exerciseIDSnapshot: "bodyweight.squat",
-                title: "Bodyweight squat",
-                instruction: "Lower with control and keep the heels grounded.",
-                plannedSets: 3,
-                plannedReps: 10,
-                plannedRestSeconds: 60,
-                status: .active,
-                completedSets: 1,
-                session: session
-            )
+        let current = ActiveWorkoutStep(
+            order: 1, type: .exercise,
+            exerciseIDSnapshot: "dumbbell.goblet_squat",
+            title: "Goblet squat",
+            instruction: "Lower with control and keep the heels grounded.",
+            plannedSets: 3, plannedReps: 10,
+            plannedWeightKilograms: 14, plannedRestSeconds: 60,
+            status: .active, session: session
         )
+        current.recordConfirmedSet(reps: 10, weight: 14)
+        current.completedSets = 1
+        current.actualReps = 8
+        current.actualWeightKilograms = 14
+        context.insert(current)
+        if ProcessInfo.processInfo.arguments.contains("-nell-rest-demo") {
+            session.restStartedAt = now.addingTimeInterval(-12)
+            session.restDurationSeconds = 60
+            session.restEndsAt = now.addingTimeInterval(48)
+        }
         context.insert(
             ActiveWorkoutStep(
                 order: 2,
@@ -208,6 +265,12 @@ enum NellScreenshotDemo {
                 session: session
             )
         )
+
+        if ProcessInfo.processInfo.arguments.contains("-nell-no-active-workout-demo") {
+            session.statusRaw = ActiveWorkoutStatus.completed.rawValue
+            session.completedAt = now
+            session.activeSegmentStartedAt = nil
+        }
 
         try? context.save()
     }

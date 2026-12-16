@@ -5,30 +5,15 @@ import Foundation
 /// fully usable offline.
 struct StubAIClient: AIClient {
     func parseMeal(text: String) async throws -> MealEstimate {
-        MealEstimate(
-            calories: 450,
-            proteinGrams: 20,
-            carbsGrams: 45,
-            fatGrams: 18,
-            confidence: 0.3,
-            uncertaintyNote: "Rough placeholder estimate — AI not yet connected."
-        )
+        throw AIClientError.missingAPIKey
     }
 
     func parseWorkout(text: String) async throws -> ParsedWorkout {
-        ParsedWorkout(
-            type: "General",
-            perceivedEffort: nil,
-            sets: [ParsedSet(exerciseName: "Exercise", reps: 8, weightKilograms: nil)]
-        )
+        throw AIClientError.missingAPIKey
     }
 
     func summarizeDay(_ context: DailyContext) async throws -> DailySummaryResult {
-        DailySummaryResult(
-            text: "Placeholder summary for \(context.meals.count) meal(s) logged today. "
-                + "Connect the AI client to generate a real daily summary.",
-            modelUsed: "stub"
-        )
+        throw AIClientError.missingAPIKey
     }
 
     func ask(_ question: String, recent: [RollupSnapshot]) async throws -> String {
@@ -43,7 +28,7 @@ struct StubAIClient: AIClient {
 
     func chat(_ turns: [ChatTurn], tools: [ChatToolDef], system: String) async throws -> ChatReply {
         ChatReply(
-            text: "The assistant isn't connected yet — add your Claude API key in "
+            text: "The assistant isn't connected yet — choose an AI connection in "
                 + "Settings and I'll be able to log meals and workouts from chat "
                 + "and answer questions about your data.",
             toolCalls: []

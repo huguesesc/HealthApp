@@ -1,10 +1,18 @@
 import SwiftUI
+import SwiftData
 
 struct NellLogSheetView: View {
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
 
     @State private var selectedCategory: NellLogCategory?
-    @State private var naturalText = ""
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var mealText = ""
+    @State private var workoutText = ""
+
+    private var naturalText: Binding<String> {
+        selectedCategory == .meal ? $mealText : $workoutText
+    }
     @State private var path: [NellLogDestination] = []
 
     var body: some View {
@@ -22,7 +30,7 @@ struct NellLogSheetView: View {
                 }
                 .padding(NellLayout.screenPadding)
             }
-            .background(NellPalette.groupedBackground)
+            .background(Theme.GradientToken.grouped)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
@@ -38,6 +46,8 @@ struct NellLogSheetView: View {
                     SleepEntryView()
                 case .checkIn:
                     CheckInView()
+                case .cycle:
+                    NellCycleView()
                 }
             }
         }
@@ -49,7 +59,7 @@ struct NellLogSheetView: View {
                 .font(Theme.FontToken.largeScreenTitle)
                 .foregroundStyle(NellPalette.textPrimary)
 
-            Text("Choose a category first. Nell will never silently guess where an entry belongs.")
+            Text("Choose what to record, then review it before saving.")
                 .font(Theme.FontToken.secondaryBody)
                 .foregroundStyle(NellPalette.textSecondary)
         }
@@ -57,10 +67,12 @@ struct NellLogSheetView: View {
 
     private var categoryGrid: some View {
         LazyVGrid(
-            columns: [GridItem(.flexible()), GridItem(.flexible())],
+            columns: dynamicTypeSize.isAccessibilitySize
+                ? [GridItem(.flexible())]
+                : [GridItem(.flexible()), GridItem(.flexible())],
             spacing: Theme.Spacing.sm
         ) {
-            ForEach(NellLogCategory.allCases) { category in
+            ForEach(NellLogCategory.allCases.filter { $0 != .cycle || profiles.first?.isCycleTrackingEnabled == true }) { category in
                 categoryButton(category)
             }
         }
@@ -87,11 +99,11 @@ struct NellLogSheetView: View {
                 Spacer(minLength: 0)
             }
             .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
             .background(
                 selectedCategory == category
-                    ? category.tint.opacity(0.12)
-                    : NellPalette.surface,
+                    ? AnyShapeStyle(category.tint.opacity(0.12))
+                    : AnyShapeStyle(Theme.GradientToken.surface),
                 in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
             )
             .overlay {
@@ -114,7 +126,7 @@ struct NellLogSheetView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 NellTextField(
                     title: selectedCategory == .meal ? "Describe your meal" : "Describe your workout",
-                    text: $naturalText,
+                    text: naturalText,
                     prompt: selectedCategory == .meal
                         ? "e.g. Greek yoghurt, berries and oats"
                         : "e.g. Push day — bench 3 × 8 at 60 kg",
@@ -122,7 +134,7 @@ struct NellLogSheetView: View {
                     lineLimit: 2...5
                 )
 
-                Text("The lightweight structured model fills an editable draft. Nothing is saved until you review it.")
+                Text("Continue to an editable entry. Nothing is saved until you review it.")
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textSecondary)
 
@@ -132,7 +144,7 @@ struct NellLogSheetView: View {
                     Label("Review entry", systemImage: "sparkles")
                 }
                 .buttonStyle(.nellPrimary)
-                .disabled(naturalText.trimmed.isEmpty)
+                .disabled(naturalText.wrappedValue.trimmed.isEmpty)
 
                 Button("Enter manually") {
                     continueWithNaturalText(allowEmpty: true)
@@ -157,6 +169,7 @@ struct NellLogSheetView: View {
                     switch category {
                     case .sleep: path.append(.sleep)
                     case .checkIn: path.append(.checkIn)
+                    case .cycle: path.append(.cycle)
                     case .meal, .workout: break
                     }
                 }
@@ -167,7 +180,7 @@ struct NellLogSheetView: View {
 
     private func continueWithNaturalText(allowEmpty: Bool = false) {
         guard let selectedCategory else { return }
-        let text = naturalText.trimmed
+        let text = naturalText.wrappedValue.trimmed
         guard allowEmpty || !text.isEmpty else { return }
 
         switch selectedCategory {
@@ -179,6 +192,8 @@ struct NellLogSheetView: View {
             path.append(.sleep)
         case .checkIn:
             path.append(.checkIn)
+        case .cycle:
+            path.append(.cycle)
         }
     }
 }
@@ -188,6 +203,7 @@ private enum NellLogDestination: Hashable {
     case workout(String)
     case sleep
     case checkIn
+    case cycle
 }
 
 private enum NellLogCategory: String, CaseIterable, Identifiable {
@@ -195,6 +211,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
     case workout
     case sleep
     case checkIn
+    case cycle
 
     var id: String { rawValue }
 
@@ -204,6 +221,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return "Workout"
         case .sleep: return "Sleep"
         case .checkIn: return "Check-in"
+        case .cycle: return "Cycle"
         }
     }
 
@@ -213,6 +231,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return "Training and movement"
         case .sleep: return "Bedtime and recovery"
         case .checkIn: return "Energy, mood and stress"
+        case .cycle: return "Period and symptoms"
         }
     }
 
@@ -222,6 +241,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return "figure.strengthtraining.traditional"
         case .sleep: return "moon.zzz"
         case .checkIn: return "face.smiling"
+        case .cycle: return "calendar.badge.clock"
         }
     }
 
@@ -231,6 +251,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         case .workout: return NellPalette.training
         case .sleep: return NellPalette.sleep
         case .checkIn: return NellPalette.primary
+        case .cycle: return NellPalette.training
         }
     }
 
@@ -242,6 +263,7 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
         switch self {
         case .sleep: return "Log last night's sleep"
         case .checkIn: return "Record how you feel today"
+        case .cycle: return "Record a cycle day"
         case .meal, .workout: return title
         }
     }
@@ -252,6 +274,8 @@ private enum NellLogCategory: String, CaseIterable, Identifiable {
             return "Add bedtime, wake time, perceived quality and optional nap information."
         case .checkIn:
             return "Record energy, mood, soreness, focus and stress without making a medical claim."
+        case .cycle:
+            return "Log a date, bleeding and optional symptoms. Records stay local."
         case .meal, .workout:
             return ""
         }
