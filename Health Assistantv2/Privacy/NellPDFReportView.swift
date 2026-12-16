@@ -20,8 +20,9 @@ struct NellPDFReportDocument: FileDocument {
 
 struct NellPDFReportView: View {
     @Environment(\.modelContext) private var context
-    @Environment(\.scenePhase) private var phase
+    @Query(sort: \WorkoutPlan.updatedAt, order: .reverse) private var plans: [WorkoutPlan]
     @State private var kind: NellPDFReportKind
+    @State private var selectedPlanID: UUID?
     @State private var period: NellPDFReportPeriod = .week
     @State private var end = Date.now
     @State private var descriptions = false
@@ -29,7 +30,12 @@ struct NellPDFReportView: View {
     @State private var showingPreview = false
     @State private var error: String?
 
-    init(kind: NellPDFReportKind = .nutrition) { _kind = State(initialValue: kind) }
+    init(kind: NellPDFReportKind = .nutrition, planID: UUID? = nil) {
+        _kind = State(initialValue: kind)
+        _selectedPlanID = State(initialValue: planID)
+    }
+
+    private var selectedPlan: WorkoutPlan? { plans.first { $0.id == selectedPlanID } }
 
     var body: some View {
         NellScreen {
@@ -39,19 +45,42 @@ struct NellPDFReportView: View {
                     Picker("Report", selection: $kind) {
                         ForEach(NellPDFReportKind.allCases) { Text($0.title).tag($0) }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
                     .accessibilityIdentifier("report.kind")
                     Text(kind.description)
                         .font(Theme.FontToken.secondaryBody)
                         .foregroundStyle(NellPalette.textSecondary)
-                    Picker("Period", selection: $period) {
-                        ForEach(NellPDFReportPeriod.allCases) { Text($0.title).tag($0) }
+                    if kind == .programme {
+                        Picker("Saved plan", selection: $selectedPlanID) {
+                            Text("Choose a plan").tag(Optional<UUID>.none)
+                            ForEach(plans) { plan in
+                                Text(plan.title + (plan.isArchived ? " (archived)" : "")).tag(Optional(plan.id))
+                            }
+                        }
+                        .accessibilityIdentifier("report.plan")
+                        if let plan = selectedPlan {
+                            Text("\(plan.orderedSteps.count) movements")
+                                .font(Theme.FontToken.caption)
+                                .foregroundStyle(NellPalette.textSecondary)
+                        } else {
+                            Text("Select a saved workout plan to preview it.")
+                                .font(Theme.FontToken.caption)
+                                .foregroundStyle(NellPalette.textSecondary)
+                        }
+                    } else {
+                        Picker("Period", selection: $period) {
+                            ForEach(NellPDFReportPeriod.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        DatePicker("Ending on", selection: $end, in: ...Date.now, displayedComponents: .date)
                     }
-                    .pickerStyle(.segmented)
-                    DatePicker("Ending on", selection: $end, in: ...Date.now, displayedComponents: .date)
-                    Toggle(kind == .nutrition ? "Include meal descriptions" : "Include workout and exercise names", isOn: $descriptions)
+                    Toggle(kind == .programme ? "Include goals, location and notes" :
+                           (kind == .nutrition ? "Include meal descriptions" : "Include workout and exercise names"),
+                           isOn: $descriptions)
                         .accessibilityIdentifier("report.descriptions")
-                    Text("Off by default. Names and free text can reveal private information. Only the selected report's saved records are included.")
+                    Text(kind == .programme
+                         ? "The selected plan's title, movement names and targets are always included. Goals, locations, equipment labels and instructions are optional."
+                         : "Off by default. Names and free text can reveal private information. Only the selected report's saved records are included.")
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
                 }
@@ -66,6 +95,7 @@ struct NellPDFReportView: View {
                     Button("Preview report", action: prepare)
                         .buttonStyle(.nellPrimary)
                         .accessibilityIdentifier("report.prepare")
+                        .disabled(kind == .programme && selectedPlan == nil)
                     if let error {
                         Text(error).font(Theme.FontToken.secondaryBody)
                             .foregroundStyle(NellPalette.destructive)
@@ -81,18 +111,33 @@ struct NellPDFReportView: View {
         .onChange(of: showingPreview) { _, visible in
             if !visible { preview = nil }
         }
+        .onChange(of: kind) { _, _ in
+            // Explicit optional text sharing must not carry over to another report.
+            descriptions = false
+            error = nil
+        }
+        .onChange(of: selectedPlanID) { _, _ in
+            descriptions = false
+            error = nil
+        }
     }
 
     private func prepare() {
         error = nil
         preview = nil
         do {
-            let report = try NellPDFReports.snapshot(kind: kind, period: period,
-                endingOn: end, includeDescriptions: descriptions, context: context)
+            let report: NellPDFReportSnapshot
+            if kind == .programme {
+                guard let plan = selectedPlan else { throw NellPDFReportError.missingPlan }
+                report = try NellPDFReports.programme(plan: plan, includeNotes: descriptions)
+            } else {
+                report = try NellPDFReports.snapshot(kind: kind, period: period,
+                    endingOn: end, includeDescriptions: descriptions, context: context)
+            }
             preview = NellPDFReportDocument(data: try NellPDFReports.render(report))
             showingPreview = true
         } catch NellPDFReportError.tooManyRecords, NellPDFReportError.tooManyPages, NellPDFReportError.fileTooLarge {
-            error = "This report is too large. Choose a shorter period or omit descriptions."
+            error = "This report is too large. Choose a shorter period or omit descriptions and notes."
         } catch {
             self.error = "The report could not be prepared. No file was saved."
         }

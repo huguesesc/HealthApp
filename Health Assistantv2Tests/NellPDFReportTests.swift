@@ -80,4 +80,57 @@ struct NellPDFReportTests {
         let doc = try #require(PDFDocument(data: NellPDFReports.render(report)))
         #expect(doc.string?.contains("No workouts recorded") == true)
     }
+
+    @Test func programmePreservesMovementOrderAndOnlySelectedPlan() throws {
+        let controller = PersistenceController(inMemory: true)
+        let context = controller.container.mainContext
+        let plan = WorkoutPlan(title: "Synthetic strength", goalText: "Private goal",
+            notes: "Private plan note", estimatedDurationMinutes: 45,
+            targetEffort: 6, locationNameSnapshot: "Private home")
+        context.insert(plan)
+        context.insert(WorkoutStep(order: 1, type: .exercise, title: "Squat",
+            instruction: "Private instruction", sets: 3, reps: 8,
+            targetWeightKilograms: 14, restSeconds: 90, notes: "Private step note", plan: plan))
+        context.insert(WorkoutStep(order: 0, type: .warmUp, title: "Easy walk",
+            durationSeconds: 300, plan: plan))
+        context.insert(WorkoutPlan(title: "Unrelated plan"))
+        try context.save()
+
+        let report = try NellPDFReports.programme(plan: plan)
+        #expect(report.kind == .programme)
+        #expect(report.recordCount == 2)
+        let doc = try #require(PDFDocument(data: NellPDFReports.render(report)))
+        let text = try #require(doc.string)
+        #expect(text.contains("1. Easy walk"))
+        #expect(text.contains("2. Squat"))
+        #expect(text.contains("3 sets"))
+        #expect(text.contains("8 reps"))
+        #expect(text.contains("14 kg"))
+        #expect(text.contains("90 sec rest"))
+        #expect(text.contains("Actual / notes"))
+        #expect(!text.contains("Private home"))
+        #expect(!text.contains("Private goal"))
+        #expect(!text.contains("Private instruction"))
+        #expect(!text.contains("Unrelated plan"))
+        let detailed = try NellPDFReports.programme(plan: plan, includeNotes: true)
+        let detailedPDF = try #require(PDFDocument(data: NellPDFReports.render(detailed)))
+        #expect(detailedPDF.string?.contains("Private goal") == true)
+        #expect(detailedPDF.string?.contains("Private instruction") == true)
+        #expect(detailedPDF.string?.contains("Private home") == true)
+    }
+
+    @Test func programmeWithoutSelectionDoesNotFallBackToOtherData() throws {
+        let controller = PersistenceController(inMemory: true)
+        let context = controller.container.mainContext
+        #expect(throws: NellPDFReportError.self) {
+            try NellPDFReports.snapshot(kind: .programme, period: .week, context: context)
+        }
+        let plan = WorkoutPlan(title: "Empty plan")
+        context.insert(plan)
+        try context.save()
+        let report = try NellPDFReports.programme(plan: plan)
+        #expect(report.recordCount == 0)
+        let doc = try #require(PDFDocument(data: NellPDFReports.render(report)))
+        #expect(doc.string?.contains("No movements saved") == true)
+    }
 }

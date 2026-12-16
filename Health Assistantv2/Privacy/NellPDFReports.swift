@@ -3,13 +3,21 @@ import SwiftData
 import UIKit
 
 enum NellPDFReportKind: String, CaseIterable, Identifiable {
-    case nutrition, training
+    case nutrition, training, programme
     var id: String { rawValue }
-    var title: String { self == .nutrition ? "Nutrition report" : "Workout report" }
+    var title: String {
+        switch self {
+        case .nutrition: "Nutrition report"
+        case .training: "Workout history"
+        case .programme: "Workout programme"
+        }
+    }
     var description: String {
-        self == .nutrition
-            ? "Daily recorded calories and macronutrients, with coverage for each metric."
-            : "Completed workout logs and their saved sets, with recording provenance."
+        switch self {
+        case .nutrition: "Daily recorded calories and macronutrients, with coverage for each metric."
+        case .training: "Completed workout logs and their saved sets, with recording provenance."
+        case .programme: "One saved workout plan, in movement order, with space to record actual performance."
+        }
     }
 }
 
@@ -20,7 +28,7 @@ enum NellPDFReportPeriod: Int, CaseIterable, Identifiable {
 }
 
 enum NellPDFReportError: Error {
-    case invalidRange, tooManyRecords, tooManyPages, fileTooLarge
+    case invalidRange, tooManyRecords, tooManyPages, fileTooLarge, missingPlan
 }
 
 struct NellPDFReportBlock {
@@ -58,6 +66,8 @@ enum NellPDFReports {
         formatter.timeStyle = .none
         let label = "\(formatter.string(from: start)) – \(formatter.string(from: last))"
         switch kind {
+        case .programme:
+            throw NellPDFReportError.missingPlan
         case .nutrition:
             var query = FetchDescriptor<Meal>(
                 predicate: #Predicate { $0.timestamp >= start && $0.timestamp < end },
@@ -123,6 +133,63 @@ enum NellPDFReports {
             }
             return .init(kind: kind, periodLabel: label, recordCount: workouts.count, blocks: blocks)
         }
+    }
+
+    /// Programme is a snapshot of a single explicitly selected saved plan.
+    /// No other plans, location/equipment inventory, workout history or profile
+    /// are read. It contains prescribed targets, never invented actual results.
+    static func programme(plan: WorkoutPlan, includeNotes: Bool = false) throws -> NellPDFReportSnapshot {
+        let steps = plan.orderedSteps
+        guard steps.count <= recordLimit else { throw NellPDFReportError.tooManyRecords }
+        var overview = ["\(steps.count) planned movements", "Source: \(plan.source.displayName)"]
+        if plan.isArchived { overview.append("Archived plan") }
+        if let duration = plan.estimatedDurationMinutes, (1...1_440).contains(duration) {
+            overview.append("Estimated duration: \(duration) min")
+        }
+        if let effort = plan.targetEffort, (1...10).contains(effort) {
+            overview.append("Target effort: \(effort)/10")
+        }
+        var blocks: [NellPDFReportBlock] = [
+            .init(title: safeText(plan.title, limit: 180), detail: overview.joined(separator: " · ")),
+            .init(title: "Using this programme", detail: "These are your saved training targets, not a medical assessment or a record of completed exercise. Adjust to your ability and record actual results in the blank space.")
+        ]
+        if includeNotes {
+            for (title, value) in [("Goal", plan.goalText), ("Location", plan.locationNameSnapshot), ("Plan notes", plan.notes)] {
+                if let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    blocks.append(.init(title: title, detail: safeText(value, limit: 600)))
+                }
+            }
+        }
+        if steps.isEmpty {
+            blocks.append(.init(title: "No movements saved", detail: "Edit the plan in Nell to add movements before using it."))
+        }
+        for (index, step) in steps.enumerated() {
+            var lines: [String] = [step.type.displayName]
+            var targets: [String] = []
+            if let n = step.sets, n > 0 { targets.append("\(n) sets") }
+            if let n = step.reps, n > 0 { targets.append("\(n) reps") }
+            if let n = step.durationSeconds, n > 0 { targets.append("\(n) sec duration") }
+            if let n = step.targetWeightKilograms, n.isFinite, n >= 0 {
+                targets.append("\(n.formatted(.number.precision(.fractionLength(0...2)))) kg")
+            }
+            if let n = step.distanceMeters, n.isFinite, n > 0 {
+                targets.append("\(n.formatted(.number.precision(.fractionLength(0...1)))) m")
+            }
+            if let n = step.restSeconds, n >= 0 { targets.append("\(n) sec rest") }
+            if step.side != .none { targets.append(step.side.displayName) }
+            lines.append(targets.isEmpty ? "No numeric targets specified." : targets.joined(separator: " · "))
+            if includeNotes {
+                for (title, value) in [("Equipment", step.equipmentNameSnapshot), ("Instructions", step.instruction), ("Notes", step.notes)] {
+                    if let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        lines.append("\(title): \(safeText(value, limit: 300))")
+                    }
+                }
+            }
+            lines.append("Actual / notes: _____________________________________")
+            blocks.append(.init(title: "\(index + 1). \(safeText(step.title, limit: 140))", detail: lines.joined(separator: "\n")))
+        }
+        return .init(kind: .programme, periodLabel: "Saved plan · \(plan.updatedAt.formatted(date: .abbreviated, time: .omitted))",
+                     recordCount: steps.count, blocks: blocks)
     }
 
     private static func metrics(_ day: NellNutritionDay) -> String {

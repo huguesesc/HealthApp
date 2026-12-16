@@ -180,6 +180,14 @@ struct NellWorkoutPlanDetailView: View {
                 }
             }
 
+            NavigationLink {
+                NellPDFReportView(kind: .programme, planID: plan.id)
+            } label: {
+                Label("Printable workout programme", systemImage: "doc.richtext")
+            }
+            .buttonStyle(.nellSecondary)
+            .accessibilityIdentifier("train.plan.pdf")
+
             if !plan.orderedSteps.isEmpty, !plan.isArchived {
                 NavigationLink { NellActiveWorkoutLauncherView(plan: plan) } label: {
                     Label("Start Workout", systemImage: "play.fill")
