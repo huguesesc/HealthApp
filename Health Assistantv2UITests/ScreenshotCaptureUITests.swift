@@ -32,11 +32,16 @@ final class ScreenshotCaptureUITests: XCTestCase {
 
     private func tapVisible(_ target: XCUIElement, in app: XCUIApplication, scroll: Bool = false) {
         if scroll {
-            for _ in 0..<6 {
+            for _ in 0..<8 {
                 if target.exists && target.isHittable { break }
-                let content = app.scrollViews.firstMatch
-                XCTAssertTrue(content.exists, "Expected a scrollable destination")
-                content.swipeUp()
+                // SwiftUI Form may be backed by a collection view or table,
+                // rather than an XCUI scrollView. Keep real visibility checks.
+                let containers = [app.scrollViews.firstMatch, app.collectionViews.firstMatch, app.tables.firstMatch]
+                if let content = containers.first(where: { $0.exists && $0.isHittable }) {
+                    content.swipeUp()
+                } else {
+                    app.swipeUp()
+                }
             }
         }
         XCTAssertTrue(target.waitForExistence(timeout: 10), "Missing element: \(target)")
@@ -201,10 +206,10 @@ final class ScreenshotCaptureUITests: XCTestCase {
     func testCapturePrivacyAndLockedLaunch() throws {
         let app = launchApp()
         tapVisible(element(app, "settings.logo"), in: app)
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let privacy = element(app, "settings.privacy")
-        // Settings is a native Form. Use its visible accessibility label
-        // instead of relying on a particular index in the form.
         tapVisible(privacy, in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Privacy and Safety"].waitForExistence(timeout: 10))
         tapVisible(element(app, "privacy.device"), in: app, scroll: true)
         XCTAssertTrue(app.navigationBars["App lock and privacy"].waitForExistence(timeout: 10))
         XCTAssertTrue(element(app, "privacy.appLock").waitForExistence(timeout: 10))
@@ -216,5 +221,22 @@ final class ScreenshotCaptureUITests: XCTestCase {
         XCTAssertTrue(element(app, "privacy.unlock").waitForExistence(timeout: 10))
         XCTAssertFalse(element(app, "today.resume").isHittable)
         capture("25-locked-launch")
+    }
+
+    func testCaptureDataInventoryAndSelection() throws {
+        let app = launchApp(cycle: true)
+        tapVisible(element(app, "settings.logo"), in: app)
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        tapVisible(element(app, "settings.privacy"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Privacy and Safety"].waitForExistence(timeout: 10))
+        tapVisible(element(app, "privacy.data"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Your data"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "privacy.data.total").waitForExistence(timeout: 10))
+        capture("26-data-inventory")
+        tapVisible(element(app, "privacy.export.nutrition"), in: app, scroll: true)
+        tapVisible(element(app, "privacy.export.prepare"), in: app, scroll: true)
+        XCTAssertTrue(app.buttons["Choose export location"].waitForExistence(timeout: 10))
+        capture("27-data-export-confirmation")
+        app.buttons["Cancel"].tap()
     }
 }

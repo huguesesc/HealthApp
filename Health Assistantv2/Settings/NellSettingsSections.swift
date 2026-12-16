@@ -160,6 +160,12 @@ struct NellPrivacySettingsView: View {
                     Label("App lock and screen privacy", systemImage: "lock.rectangle")
                 }
                 .accessibilityIdentifier("privacy.device")
+                NavigationLink {
+                    NellDataControlView()
+                } label: {
+                    Label("Your data and export", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("privacy.data")
             }
 
             Section("Connected AI") {
