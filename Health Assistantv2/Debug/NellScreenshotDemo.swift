@@ -266,6 +266,12 @@ enum NellScreenshotDemo {
             )
         )
 
+        if ProcessInfo.processInfo.arguments.contains("-nell-no-active-workout-demo") {
+            session.statusRaw = ActiveWorkoutStatus.completed.rawValue
+            session.completedAt = now
+            session.activeSegmentStartedAt = nil
+        }
+
         try? context.save()
     }
 

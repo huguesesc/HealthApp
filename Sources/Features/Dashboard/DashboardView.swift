@@ -375,15 +375,18 @@ struct DashboardView: View {
             return
         }
         isGenerating = true
+        let generation = NellLocalDataGeneration.current
         Task { @MainActor in
+            defer { isGenerating = false }
             do {
+                guard generation == NellLocalDataGeneration.current else { return }
                 let context = repo.todayContext()
                 let result = try await AIClientFactory.makeDefault().summarizeDay(context)
+                guard generation == NellLocalDataGeneration.current else { return }
                 repo.saveTodaySummary(result)
             } catch {
                 errorMessage = Self.describe(error)
             }
-            isGenerating = false
         }
     }
 

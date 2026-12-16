@@ -111,6 +111,18 @@ struct NellDataControlView: View {
                     }
                 }
             }
+
+            NellSectionHeader(title: "Erase local records", subtitle: "Start over only if you no longer want your saved health history.")
+            NellCard {
+                NavigationLink {
+                    NellDataResetView()
+                } label: {
+                    Label("Review local reset", systemImage: "trash")
+                        .foregroundStyle(NellPalette.destructive)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("privacy.data.reset")
+            }
         }
         .navigationTitle("Your data")
         .navigationBarTitleDisplayMode(.inline)

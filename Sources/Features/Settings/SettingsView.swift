@@ -176,10 +176,15 @@ struct SettingsView: View {
     private func syncAppleHealth() {
         isHealthSyncing = true
         healthStatus = "Syncing recent Apple Health data…"
+        let generation = NellLocalDataGeneration.current
         Task { @MainActor in
+            defer { isHealthSyncing = false }
             do {
                 try await healthKit.requestAuthorization()
+                guard generation == NellLocalDataGeneration.current else { return }
                 let imports = try await healthKit.fetchDailyImports(days: 30)
+                // Never re-create erased records from a pre-reset import.
+                guard generation == NellLocalDataGeneration.current else { return }
                 repo.applyHealthImports(imports)
                 _ = repo.refreshTodayRollup()
                 healthStatus = imports.isEmpty
@@ -188,7 +193,6 @@ struct SettingsView: View {
             } catch {
                 healthStatus = Self.describeHealthError(error)
             }
-            isHealthSyncing = false
         }
     }
 

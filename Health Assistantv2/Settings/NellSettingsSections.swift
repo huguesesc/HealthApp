@@ -166,6 +166,12 @@ struct NellPrivacySettingsView: View {
                     Label("Your data and export", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("privacy.data")
+                NavigationLink {
+                    NellDataResetView()
+                } label: {
+                    Label("Erase local health records", systemImage: "trash")
+                }
+                .accessibilityIdentifier("privacy.reset")
             }
 
             Section("Connected AI") {

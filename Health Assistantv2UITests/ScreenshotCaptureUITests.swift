@@ -30,10 +30,13 @@ final class ScreenshotCaptureUITests: XCTestCase {
         add(attachment)
     }
 
-    private func tapVisible(_ target: XCUIElement, in app: XCUIApplication, scroll: Bool = false) {
+    private func tapVisible(_ target: XCUIElement, in app: XCUIApplication, scroll: Bool = false, avoidBottomOverlay: Bool = false) {
         if scroll {
             for _ in 0..<8 {
-                if target.exists && target.isHittable { break }
+                // XCTest may report a partially visible card as hittable even
+                // when its centre lies behind Nell's custom bottom navigation.
+                if target.exists && target.isHittable &&
+                    (!avoidBottomOverlay || target.frame.midY < app.frame.maxY - 145) { break }
                 // SwiftUI Form may be backed by a collection view or table,
                 // rather than an XCUI scrollView. Keep real visibility checks.
                 let containers = [app.scrollViews.firstMatch, app.collectionViews.firstMatch, app.tables.firstMatch]
@@ -46,6 +49,9 @@ final class ScreenshotCaptureUITests: XCTestCase {
         }
         XCTAssertTrue(target.waitForExistence(timeout: 10), "Missing element: \(target)")
         XCTAssertTrue(target.isHittable, "Element not visible: \(target)")
+        if avoidBottomOverlay {
+            XCTAssertLessThan(target.frame.midY, app.frame.maxY - 145, "Target is covered by bottom navigation")
+        }
         target.tap()
     }
 
@@ -108,7 +114,7 @@ final class ScreenshotCaptureUITests: XCTestCase {
     func testCapturePersonalHealthAndNutrition() throws {
         let app = launchApp(cycle: true)
 
-        tapVisible(element(app, "today.cycle"), in: app, scroll: true)
+        tapVisible(element(app, "today.cycle"), in: app, scroll: true, avoidBottomOverlay: true)
         XCTAssertTrue(app.navigationBars["Cycle"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Your cycle"].waitForExistence(timeout: 10))
         capture("10-cycle-tracking")
@@ -238,5 +244,25 @@ final class ScreenshotCaptureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Choose export location"].waitForExistence(timeout: 10))
         capture("27-data-export-confirmation")
         app.buttons["Cancel"].tap()
+    }
+
+    func testCaptureResetReviewAndCancel() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-nell-screenshot-demo", "-nell-no-active-workout-demo", "-nell.onboarding.completed", "YES"]
+        app.launch()
+        tapVisible(element(app, "settings.logo"), in: app)
+        tapVisible(element(app, "settings.privacy"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Privacy and Safety"].waitForExistence(timeout: 10))
+        tapVisible(element(app, "privacy.reset"), in: app, scroll: true)
+        XCTAssertTrue(app.navigationBars["Local reset"].waitForExistence(timeout: 10))
+        let confirmation = element(app, "privacy.reset.confirmation")
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "privacy.reset.erase").isEnabled)
+        capture("28-local-reset-review")
+        tapVisible(confirmation, in: app, scroll: true)
+        confirmation.typeText("ERASE")
+        XCTAssertTrue(element(app, "privacy.reset.erase").isEnabled)
+        // Do not invoke device authentication or delete records in screenshot CI.
+        app.terminate()
     }
 }
