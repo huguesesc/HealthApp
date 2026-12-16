@@ -122,7 +122,7 @@ struct NellDataResetView: View {
             unfinished = try NellDataReset.hasUnfinishedWorkout(context: context)
         } catch {
             count = nil
-            error = "Could not safely review the local records. Nothing was erased."
+            self.error = "Could not safely review the local records. Nothing was erased."
         }
     }
 
