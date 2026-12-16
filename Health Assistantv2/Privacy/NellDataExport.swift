@@ -29,8 +29,9 @@ enum NellDataExportError: Error {
 }
 
 /// Explicit allowlist of app-owned data fields. This is a portability export,
-/// not a database backup or import format. No credential, consent settings,
-/// AI usage ledger, conversation buffer or raw HealthKit samples are accessed.
+/// not a database backup or import format. No provider credentials or connection
+/// grants, AI usage ledger, conversation buffer or raw HealthKit samples are accessed.
+/// Profile sharing preferences remain part of the selected saved profile.
 @MainActor
 enum NellDataExport {
     static let maxRows = 50_000
@@ -74,14 +75,18 @@ enum NellDataExport {
             guard rows <= maxRows else { throw NellDataExportError.tooManyRecords }
         }
         var sections: [String: Any] = [:]
+        var exportedRows = 0
         for group in NellExportGroup.allCases where groups.contains(group) {
-            sections[group.rawValue] = try records(group, context: context)
+            let collections = try records(group, context: context)
+            exportedRows += collections.values.reduce(0) { $0 + $1.count }
+            guard exportedRows <= maxRows else { throw NellDataExportError.tooManyRecords }
+            sections[group.rawValue] = collections
         }
         let root: [String: Any] = [
             "format": "nell.personal-data-export",
             "version": 1,
             "exportedAt": value(now),
-            "recordCount": rows,
+            "recordCount": exportedRows,
             "sections": sections,
             "notes": [
                 "App-owned saved records only. Not a restorable backup.",

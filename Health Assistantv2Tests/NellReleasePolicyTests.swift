@@ -1,0 +1,42 @@
+import Foundation
+import Testing
+@testable import Health_Assistantv2
+
+@MainActor
+struct NellReleasePolicyTests {
+    @Test func distributionBuildCannotEnableDeveloperConnections() throws {
+        #if DEBUG
+        #expect(NellAIProvider.directDeveloperAccess)
+        #else
+        #expect(!NellAIProvider.directDeveloperAccess)
+        let suite = "nell.test.release." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(throws: AIClientError.self) {
+            try NellAIConnection.authorize(.anthropic, savedContext: true, defaults: defaults)
+        }
+        #expect(NellAIConnection.consent(defaults: defaults) == nil)
+        #expect(NellAIConnection.active == nil)
+        #expect(AIClientFactory.makeDefault() is StubAIClient)
+        #endif
+    }
+
+    @Test func distributionTransportRejectsEvenAnExplicitSyntheticGrant() async throws {
+        #if DEBUG
+        #expect(NellAIProvider.directDeveloperAccess)
+        #else
+        let grant = NellAIConsent(provider: .anthropic, revision: UUID(),
+                                  savedContext: true, version: 1)
+        let transport = NellAITransport(grant: grant)
+        do {
+            _ = try await transport.send(model: grant.provider.extractionModel, maxTokens: 32,
+                operation: .connectionTest, system: "Synthetic only", turns: [])
+            Issue.record("Release transport did not fail closed.")
+        } catch AIClientError.developmentOnly {
+            // Expected: rejected before any key lookup, ledger mutation or HTTP.
+        } catch {
+            Issue.record("Release transport failed for the wrong reason.")
+        }
+        #endif
+    }
+}
