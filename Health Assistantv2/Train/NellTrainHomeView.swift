@@ -352,7 +352,7 @@ struct NellTrainHomeView: View {
     }
 
     private var resumableSession: ActiveWorkoutSession? {
-        activeSessions.first { $0.status == .inProgress || $0.status == .paused }
+        ActiveWorkoutSession.resumeOrder(activeSessions).first
     }
 
     private var workoutsThisWeek: Int {

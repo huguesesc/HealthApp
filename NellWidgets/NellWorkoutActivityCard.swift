@@ -1,9 +1,11 @@
+import Foundation
 import SwiftUI
 
 /// Shared by WidgetKit and Nell's in-app preview, so the preview is rendered
 /// from the same view as the real Lock Screen Live Activity.
 struct NellWorkoutActivityCard: View {
     let state: NellWorkoutActivityAttributes.ContentState
+    var isStale = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -33,7 +35,7 @@ struct NellWorkoutActivityCard: View {
                 }
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 2) {
-                    NellWorkoutActivityTimer(state: state)
+                    NellWorkoutActivityTimer(state: state, isStale: isStale)
                         .font(.title2.weight(.semibold).monospacedDigit())
                     Text(timerCaption)
                         .font(.caption2).foregroundStyle(.secondary)
@@ -47,23 +49,34 @@ struct NellWorkoutActivityCard: View {
     }
 
     private var timerCaption: String {
-        if state.restEnd != nil || state.pausedRestSeconds != nil { return "Rest remaining" }
-        return "Elapsed"
+        switch state.restPhase(at: .now, isStale: isStale) {
+        case .inactive: return "Elapsed"
+        case .countingDown: return "Rest remaining"
+        case .paused: return "Rest paused"
+        case .expired: return "Rest complete"
+        }
     }
 }
 
 struct NellWorkoutActivityTimer: View {
     let state: NellWorkoutActivityAttributes.ContentState
+    var isStale = false
 
     var body: some View {
-        if let rest = state.pausedRestSeconds {
+        switch state.restPhase(at: .now, isStale: isStale) {
+        case .expired:
+            Image(systemName: "checkmark.circle.fill")
+                .accessibilityLabel("Rest complete")
+        case .paused(let rest):
             Text(clock(rest))
-        } else if let end = state.restEnd {
+        case .countingDown(let end):
             Text(timerInterval: min(.now, end)...end, countsDown: true)
-        } else if let anchor = state.elapsedAnchor {
-            Text(anchor, style: .timer)
-        } else {
-            Text(clock(state.elapsedSeconds))
+        case .inactive:
+            if let anchor = state.elapsedAnchor {
+                Text(anchor, style: .timer)
+            } else {
+                Text(clock(state.elapsedSeconds))
+            }
         }
     }
 

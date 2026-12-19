@@ -88,7 +88,7 @@ final class ExercisePersistenceMigrationTests: XCTestCase {
                 XCTAssertEqual(goblet.exerciseIDSnapshot, "dumbbell.goblet_squat")
                 XCTAssertEqual(goblet.completedSets, 1)
                 XCTAssertTrue(
-                    repository.completeActiveWorkoutSet(
+                    try repository.completeActiveWorkoutSet(
                         goblet,
                         reps: 8,
                         weightKilograms: 12
@@ -99,15 +99,15 @@ final class ExercisePersistenceMigrationTests: XCTestCase {
                 XCTAssertEqual(custom.title, "Coach's custom reach")
                 XCTAssertNil(custom.exerciseIDSnapshot)
                 XCTAssertTrue(
-                    repository.completeActiveWorkoutSet(
+                    try repository.completeActiveWorkoutSet(
                         custom,
                         reps: 5,
                         weightKilograms: nil
                     )
                 )
 
-                repository.finishActiveWorkout(session, actualEffort: 6, notes: "Migrated finish")
-                repository.finishActiveWorkout(session, actualEffort: 6, notes: "Duplicate finish")
+                try repository.finishActiveWorkout(session, actualEffort: 6, notes: "Migrated finish")
+                try repository.finishActiveWorkout(session, actualEffort: 6, notes: "Duplicate finish")
 
                 XCTAssertEqual(repository.allWorkouts().count, 2)
                 let completed = try XCTUnwrap(
@@ -119,6 +119,7 @@ final class ExercisePersistenceMigrationTests: XCTestCase {
                     "Goblet squat",
                     "Coach's custom reach",
                 ])
+                XCTAssertEqual(completedSets.map(\.individuallyRecorded), [false, true, true])
                 XCTAssertEqual(completedSets.map(\.exerciseIDSnapshot), [
                     "dumbbell.goblet_squat",
                     "dumbbell.goblet_squat",
@@ -168,18 +169,18 @@ final class ExercisePersistenceMigrationTests: XCTestCase {
             to: plan
         )
 
-        let active = try XCTUnwrap(repository.startActiveWorkout(from: plan))
+        let active = try XCTUnwrap(try repository.startActiveWorkout(from: plan))
         let step = try XCTUnwrap(active.currentStep)
         XCTAssertEqual(step.exerciseIDSnapshot, "dumbbell.goblet_squat")
         XCTAssertEqual(step.title, "Historical display snapshot")
         XCTAssertTrue(
-            repository.completeActiveWorkoutSet(
+            try repository.completeActiveWorkoutSet(
                 step,
                 reps: 8,
                 weightKilograms: nil
             )
         )
-        repository.finishActiveWorkout(active, actualEffort: nil, notes: nil)
+        try repository.finishActiveWorkout(active, actualEffort: nil, notes: nil)
 
         let set = try XCTUnwrap(repository.allWorkouts().first?.sets.first)
         XCTAssertEqual(set.exerciseIDSnapshot, "dumbbell.goblet_squat")

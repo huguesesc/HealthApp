@@ -2,6 +2,32 @@ import Foundation
 import SwiftData
 import SwiftUI
 
+struct WorkoutSaveFailure: Identifiable {
+    let id = UUID()
+    let message: String
+
+    init(_ error: Error) {
+        switch error {
+        case NellCheckedWriteError.pendingChanges:
+            message = "Other changes are still pending. Finish saving those changes, then try again."
+        case is WorkoutWriteError:
+            message = "This workout has changed. Check Execution History and reopen the workout."
+        default:
+            message = "Nell couldn’t save this change. Check available storage and try again."
+        }
+    }
+
+    @MainActor var alert: Alert {
+        Alert(title: Text("Workout change wasn’t saved"), message: Text(message), dismissButton: .default(Text("OK")))
+    }
+}
+
+@MainActor
+private func performWorkoutAction(_ failure: Binding<WorkoutSaveFailure?>, _ action: () throws -> Void) {
+    do { try action() }
+    catch { failure.wrappedValue = WorkoutSaveFailure(error) }
+}
+
 // MARK: - History and resume list
 
 struct ActiveWorkoutsView: View {
@@ -45,7 +71,7 @@ struct ActiveWorkoutsView: View {
     }
 
     private var resumable: [ActiveWorkoutSession] {
-        sessions.filter { $0.status == .inProgress || $0.status == .paused }
+        ActiveWorkoutSession.resumeOrder(sessions)
     }
 
     private var finished: [ActiveWorkoutSession] {
@@ -54,8 +80,8 @@ struct ActiveWorkoutsView: View {
 
     private func sessionRow(_ session: ActiveWorkoutSession) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: session.status == .completed ? "checkmark.circle.fill" : "figure.run.circle")
-                .foregroundStyle(session.status == .completed ? Theme.moss : Theme.evergreen)
+            Image(systemName: session.hasSavedWorkout ? "checkmark.circle.fill" : "figure.run.circle")
+                .foregroundStyle(session.hasSavedWorkout ? Theme.moss : Theme.evergreen)
                 .font(.title3)
                 .frame(width: 28)
 
@@ -71,7 +97,7 @@ struct ActiveWorkoutsView: View {
     }
 
     private func sessionRowDetail(_ session: ActiveWorkoutSession) -> String {
-        var parts = [session.status.displayName]
+        var parts = [session.executionLabel]
         parts.append(activeDurationLabel(session.elapsedSeconds(at: session.completedAt ?? .now)))
         if let location = session.locationNameSnapshot { parts.append(location) }
         return parts.joined(separator: " · ")
@@ -96,11 +122,14 @@ struct ActiveWorkoutLauncherView: View {
             if let session {
                 ActiveWorkoutView(session: session)
             } else if let errorMessage {
-                ContentUnavailableView(
-                    "Cannot start workout",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(errorMessage)
-                )
+                VStack {
+                    ContentUnavailableView(
+                        "Cannot start workout",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(errorMessage)
+                    )
+                    Button("Try again") { prepare() }
+                }
             } else {
                 ProgressView("Preparing workout…")
                     .task { prepare() }
@@ -109,30 +138,28 @@ struct ActiveWorkoutLauncherView: View {
     }
 
     private func prepare() {
-        if let existing = repo.resumableActiveWorkouts().first(where: {
-            $0.sourcePlanIDSnapshot == plan.id
-        }) {
-            session = existing
-            return
+        do {
+            session = try repo.launchActiveWorkout(from: plan)
+            if session == nil {
+                errorMessage = "Add at least one step to this plan before starting it."
+            }
+        } catch {
+            errorMessage = WorkoutSaveFailure(error).message
         }
-
-        guard let created = repo.startActiveWorkout(from: plan) else {
-            errorMessage = "Add at least one step to this plan before starting it."
-            return
-        }
-        session = created
     }
 }
 
 // MARK: - Main execution screen
 
 struct ActiveWorkoutView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var session: ActiveWorkoutSession
     // Optional presentation supplied by Nell; legacy launch paths keep working.
     var movementGuide: AnyView? = nil
 
+    @State private var failure: WorkoutSaveFailure?
     @State private var showingFinish = false
     @State private var showingAbandonConfirmation = false
     @State private var showingMusic = false
@@ -169,7 +196,8 @@ struct ActiveWorkoutView: View {
                                 session: session,
                                 step: step,
                                 now: timeline.date,
-                                previous: previousStepID == step.id ? previousPerformance : nil
+                                previous: previousStepID == step.id ? previousPerformance : nil,
+                                failure: $failure
                             )
 
                             MovementFeedbackStepSummaryView(stepID: step.id)
@@ -185,9 +213,8 @@ struct ActiveWorkoutView: View {
                             .accessibilityHint("Record how this exercise felt and what you changed")
 
                             navigationControls
-                        } else {
-                            readyToFinishCard
                         }
+                        finishCard
                     }
                 }
                 .padding()
@@ -211,6 +238,12 @@ struct ActiveWorkoutView: View {
             previousStepID = id
         }
         .toolbar { toolbarContent }
+        .onChange(of: scenePhase, initial: true) {
+            if scenePhase == .active {
+                performWorkoutAction($failure) { try repo.recoverActiveWorkout(session) }
+            }
+        }
+        .alert(item: $failure) { $0.alert }
         .sheet(isPresented: $showingFinish) {
             NavigationStack {
                 ActiveWorkoutCompletionView(session: session)
@@ -236,7 +269,7 @@ struct ActiveWorkoutView: View {
             titleVisibility: .visible
         ) {
             Button("End without logging", role: .destructive) {
-                repo.abandonActiveWorkout(session)
+                performWorkoutAction($failure) { try repo.abandonActiveWorkout(session) }
             }
             Button("Cancel", role: .cancel) { }
         } message: {
@@ -249,7 +282,7 @@ struct ActiveWorkoutView: View {
         if session.status == .inProgress {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    repo.pauseActiveWorkout(session)
+                    performWorkoutAction($failure) { try repo.pauseActiveWorkout(session) }
                 } label: {
                     Label("Pause workout", systemImage: "pause.fill")
                 }
@@ -257,7 +290,7 @@ struct ActiveWorkoutView: View {
         } else if session.status == .paused {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    repo.resumeActiveWorkout(session)
+                    performWorkoutAction($failure) { try repo.resumeActiveWorkout(session) }
                 } label: {
                     Label("Resume workout", systemImage: "play.fill")
                 }
@@ -292,7 +325,7 @@ struct ActiveWorkoutView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.status.displayName)
+                    Text(session.executionLabel)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.moss)
                     Text(activeClockLabel(session.elapsedSeconds(at: now)))
@@ -300,7 +333,7 @@ struct ActiveWorkoutView: View {
                         .foregroundStyle(NellPalette.textPrimary)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Elapsed \(activeClockLabel(session.elapsedSeconds(at: now))), \(session.status.displayName.lowercased())")
+                .accessibilityLabel("Elapsed \(activeClockLabel(session.elapsedSeconds(at: now))), \(session.executionLabel.lowercased())")
                 Spacer()
                 Text(stepProgressText)
                     .font(.subheadline.weight(.medium))
@@ -324,7 +357,7 @@ struct ActiveWorkoutView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
 
-            if session.status == .inProgress || session.status == .paused {
+            if session.isResumable {
                 HStack(spacing: Theme.Spacing.md) {
                     Button {
                         showingMusic = true
@@ -353,8 +386,8 @@ struct ActiveWorkoutView: View {
     private var stepProgressText: String {
         let total = session.orderedSteps.count
         if total == 0 { return "No steps" }
-        if session.currentStepIndex >= total { return "\(total) of \(total)" }
-        return "Step \(session.currentStepIndex + 1) of \(total)"
+        guard let index = session.selectedStepIndex else { return "\(total) of \(total) resolved" }
+        return "Step \(index + 1) of \(total)"
     }
 
     private var pausedCard: some View {
@@ -370,7 +403,7 @@ struct ActiveWorkoutView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Resume") { repo.resumeActiveWorkout(session) }
+            Button("Resume") { performWorkoutAction($failure) { try repo.resumeActiveWorkout(session) } }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.evergreen)
         }
@@ -381,12 +414,17 @@ struct ActiveWorkoutView: View {
         let remaining = session.remainingRestSeconds(at: now) ?? 0
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(session.status == .paused ? "Rest paused" : (remaining > 0 ? "Rest" : "Rest complete"), systemImage: "pause.circle")
+                Label(
+                    remaining == 0 ? "Rest complete" : (session.status == .paused ? "Rest paused" : "Rest remaining"),
+                    systemImage: remaining == 0 ? "checkmark.circle" : "pause.circle"
+                )
                     .font(.headline)
                     .foregroundStyle(NellPalette.amberInk)
                 Spacer()
-                Text(activeClockLabel(remaining))
-                    .font(.title2.monospacedDigit().weight(.semibold))
+                if remaining > 0 {
+                    Text(activeClockLabel(remaining))
+                        .font(.title2.monospacedDigit().weight(.semibold))
+                }
             }
 
             ProgressView(
@@ -394,20 +432,24 @@ struct ActiveWorkoutView: View {
                 total: Double(max(session.restDurationSeconds ?? 1, 1))
             )
             .tint(NellPalette.amberInk)
-            .accessibilityLabel("Rest countdown")
+            .accessibilityLabel(remaining == 0 ? "Rest complete" : "Rest countdown")
             .accessibilityValue(activeClockLabel(remaining))
             .accessibilityIdentifier("active.rest")
 
             HStack {
-                Button("-15 sec") { repo.adjustRestTimer(for: session, by: -15, at: now) }
+                Button("-15 sec") {
+                    performWorkoutAction($failure) { try repo.adjustRestTimer(for: session, by: -15) }
+                }
                     .buttonStyle(.bordered)
                     .disabled(remaining == 0 || session.status != .inProgress)
-                Button("+15 sec") { repo.adjustRestTimer(for: session, by: 15, at: now) }
+                Button("+15 sec") {
+                    performWorkoutAction($failure) { try repo.adjustRestTimer(for: session, by: 15) }
+                }
                     .buttonStyle(.bordered)
                     .disabled(session.status != .inProgress)
                 Spacer()
                 Button(remaining > 0 ? "Skip rest" : "Continue") {
-                    repo.clearRestTimer(for: session)
+                    performWorkoutAction($failure) { try repo.clearRestTimer(for: session) }
                 }
                 .buttonStyle(.bordered)
                 .disabled(session.status != .inProgress)
@@ -419,56 +461,69 @@ struct ActiveWorkoutView: View {
     private var navigationControls: some View {
         HStack(spacing: 10) {
             Button {
-                repo.moveToPreviousActiveWorkoutStep(session)
+                performWorkoutAction($failure) { try repo.moveToPreviousActiveWorkoutStep(session) }
             } label: {
                 Label("Back", systemImage: "chevron.left")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .disabled(session.currentStepIndex <= 0 || session.status == .paused)
+            .disabled((session.selectedStepIndex ?? 0) <= 0 || session.status == .paused)
 
             Button {
-                repo.moveToNextActiveWorkoutStep(session)
+                performWorkoutAction($failure) { try repo.moveToNextActiveWorkoutStep(session) }
             } label: {
                 Label("Next", systemImage: "chevron.right")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .disabled(
-                session.currentStepIndex >= max(session.orderedSteps.count - 1, 0)
+                (session.selectedStepIndex ?? 0) >= max(session.orderedSteps.count - 1, 0)
                     || session.status == .paused
             )
         }
     }
 
-    private var readyToFinishCard: some View {
+    private var finishCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Plan complete", systemImage: "checkmark.circle.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Theme.moss)
-            Text("Review your effort and finish the workout to add it to Today, history, and your streak.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button("Finish workout") { showingFinish = true }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.evergreen)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if session.isPlanResolved {
+                Label("All movements reviewed", systemImage: "checkmark.circle.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.moss)
+            } else {
+                Text("Unfinished movements · \(session.unresolvedSteps.count)")
+                    .font(.headline)
+                Text("Review the plan or save a partial workout with the sets you recorded.")
+                    .font(.subheadline)
+            }
+            if session.isPlanResolved && session.currentStep == nil {
+                Button("Review last movement") {
+                    performWorkoutAction($failure) { try repo.moveToPreviousActiveWorkoutStep(session) }
+                }
+                .disabled(session.status != .inProgress)
+            }
+            Button(session.isPlanResolved ? "Finish workout" : "Review and finish") {
+                showingFinish = true
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.evergreen)
+            .accessibilityIdentifier("active.finish")
         }
         .card()
     }
 
     private func finishedCard(now: Date) -> some View {
-        let isDurable = session.status == .completed && session.workoutLogCreated
+        let isDurable = session.hasSavedWorkout
         return VStack(alignment: .leading, spacing: 12) {
             Label(
-                session.status == .completed
-                    ? (isDurable ? "Workout completed" : "Finishing workout…")
-                    : "Workout ended early",
+                session.executionLabel,
                 systemImage: isDurable ? "checkmark.seal.fill" : "stop.circle"
             )
             .font(.title3.weight(.semibold))
             .foregroundStyle(isDurable ? Theme.moss : .secondary)
 
+            if session.status == .completed && !isDurable {
+                Text("Nell can’t verify a workout log for this execution. Check workout history before logging anything manually.")
+            }
             Text("Duration: \(activeDurationLabel(session.elapsedSeconds(at: session.completedAt ?? now)))")
             if let effort = session.actualEffort {
                 Text("Effort: \(effort)/10")
@@ -498,6 +553,7 @@ private struct ActiveWorkoutStepCard: View {
     @Bindable var step: ActiveWorkoutStep
     let now: Date
     let previous: NellExercisePerformanceSession?
+    @Binding var failure: WorkoutSaveFailure?
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
     private var isInteractive: Bool { session.status == .inProgress }
@@ -516,7 +572,7 @@ private struct ActiveWorkoutStepCard: View {
             if step.status == .completed || step.status == .skipped {
                 resolvedControls
             } else {
-                executionControls
+                executionControls.disabled(!isInteractive)
                 actionControls
             }
         }
@@ -623,11 +679,13 @@ private struct ActiveWorkoutStepCard: View {
             }
 
             Button {
-                _ = repo.completeActiveWorkoutSet(
-                    step,
-                    reps: step.actualReps ?? step.plannedReps,
-                    weightKilograms: step.actualWeightKilograms ?? step.plannedWeightKilograms
-                )
+                performWorkoutAction($failure) {
+                    _ = try repo.completeActiveWorkoutSet(
+                        step,
+                        reps: step.actualReps ?? step.plannedReps,
+                        weightKilograms: step.actualWeightKilograms ?? step.plannedWeightKilograms
+                    )
+                }
             } label: {
                 Label("Complete set", systemImage: "checkmark")
                     .frame(maxWidth: .infinity)
@@ -680,11 +738,12 @@ private struct ActiveWorkoutStepCard: View {
                             .accessibilityIdentifier("active.previous.set")
                         Spacer()
                         Button("Use values") {
-                            if let reps = set.reps { step.actualReps = min(max(reps, 0), 200) }
-                            if step.type.supportsLoad, let weight = set.weight {
-                                step.actualWeightKilograms = min(max(weight, 0), 500)
+                            editStep {
+                                if let reps = set.reps { step.actualReps = min(max(reps, 0), 200) }
+                                if step.type.supportsLoad, let weight = set.weight {
+                                    step.actualWeightKilograms = min(max(weight, 0), 500)
+                                }
                             }
-                            repo.activeWorkoutStepDidChange(step)
                         }
                         .buttonStyle(.bordered)
                         .disabled(!isInteractive || set.individuallyRecorded == false ||
@@ -726,9 +785,9 @@ private struct ActiveWorkoutStepCard: View {
             HStack(spacing: 10) {
                 Button {
                     if step.timerIsRunning {
-                        repo.pauseActiveStepTimer(step)
+                        performWorkoutAction($failure) { try repo.pauseActiveStepTimer(step) }
                     } else {
-                        repo.startActiveStepTimer(step)
+                        performWorkoutAction($failure) { try repo.startActiveStepTimer(step) }
                     }
                 } label: {
                     Label(step.timerIsRunning ? "Pause" : "Start", systemImage: step.timerIsRunning ? "pause.fill" : "play.fill")
@@ -738,7 +797,7 @@ private struct ActiveWorkoutStepCard: View {
                 .tint(Theme.evergreen)
                 .disabled(!isInteractive)
 
-                Button("Reset") { repo.resetActiveStepTimer(step) }
+                Button("Reset") { performWorkoutAction($failure) { try repo.resetActiveStepTimer(step) } }
                     .buttonStyle(.bordered)
                     .disabled(!isInteractive)
             }
@@ -758,12 +817,12 @@ private struct ActiveWorkoutStepCard: View {
 
     private var actionControls: some View {
         HStack(spacing: 10) {
-            Button("Skip") { repo.skipActiveWorkoutStep(step) }
+            Button("Skip") { performWorkoutAction($failure) { try repo.skipActiveWorkoutStep(step) } }
                 .buttonStyle(.bordered)
                 .disabled(!isInteractive)
 
             Button {
-                repo.completeActiveWorkoutStep(step)
+                performWorkoutAction($failure) { try repo.completeActiveWorkoutStep(step) }
             } label: {
                 Text(step.type.supportsSets ? "Complete step" : "Done")
                     .frame(maxWidth: .infinity)
@@ -782,39 +841,34 @@ private struct ActiveWorkoutStepCard: View {
             )
             .foregroundStyle(step.status == .completed ? Theme.moss : .secondary)
             Spacer()
-            Button("Reopen") { repo.reopenActiveWorkoutStep(step) }
+            Button("Reopen") { performWorkoutAction($failure) { try repo.reopenActiveWorkoutStep(step) } }
                 .buttonStyle(.bordered)
                 .disabled(!isInteractive)
         }
     }
 
+    private func editStep(_ edit: () -> Void) {
+        performWorkoutAction($failure) { try repo.updateActiveWorkoutStep(step, edit) }
+    }
+
     private var actualRepsBinding: Binding<Int> {
         Binding(
             get: { step.actualReps ?? step.plannedReps ?? 0 },
-            set: {
-                step.actualReps = $0
-                repo.activeWorkoutStepDidChange(step)
-            }
+            set: { value in editStep { step.actualReps = value } }
         )
     }
 
     private var actualWeightBinding: Binding<Double> {
         Binding(
             get: { step.actualWeightKilograms ?? step.plannedWeightKilograms ?? 0 },
-            set: {
-                step.actualWeightKilograms = $0
-                repo.activeWorkoutStepDidChange(step)
-            }
+            set: { value in editStep { step.actualWeightKilograms = value } }
         )
     }
 
     private var actualDistanceBinding: Binding<Double> {
         Binding(
             get: { step.actualDistanceMeters ?? step.plannedDistanceMeters ?? 0 },
-            set: {
-                step.actualDistanceMeters = $0
-                repo.activeWorkoutStepDidChange(step)
-            }
+            set: { value in editStep { step.actualDistanceMeters = value } }
         )
     }
 
@@ -833,20 +887,37 @@ private struct ActiveWorkoutStepCard: View {
 
 // MARK: - Completion
 
+// Owned by the sheet. Cancel drops only the draft, and a failed save leaves
+// both fields untouched for a retry.
+struct ActiveWorkoutFinishDraft {
+    var effort: Int
+    var notes: String
+
+    init(session: ActiveWorkoutSession) {
+        effort = session.actualEffort ?? session.targetEffortSnapshot ?? 6
+        notes = session.notes ?? ""
+    }
+
+    @MainActor
+    func save(_ session: ActiveWorkoutSession, using repo: HealthDataRepository) throws -> WorkoutCompletionOutcome {
+        try repo.finishActiveWorkout(session, actualEffort: effort, notes: notes)
+    }
+}
+
 private struct ActiveWorkoutCompletionView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     let session: ActiveWorkoutSession
 
-    @State private var effort: Int
-    @State private var notes: String
+    @State private var draft: ActiveWorkoutFinishDraft
+    @State private var failure: WorkoutSaveFailure?
+    @State private var confirmPartial = false
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
     init(session: ActiveWorkoutSession) {
         self.session = session
-        _effort = State(initialValue: session.actualEffort ?? session.targetEffortSnapshot ?? 6)
-        _notes = State(initialValue: session.notes ?? "")
+        _draft = State(initialValue: ActiveWorkoutFinishDraft(session: session))
     }
 
     var body: some View {
@@ -864,12 +935,34 @@ private struct ActiveWorkoutCompletionView: View {
                 Text("Summary")
             }
 
+            if !session.isPlanResolved {
+                Section("Unfinished movements") {
+                    ForEach(session.unresolvedSteps, id: \.id) { step in
+                        Button {
+                            performWorkoutAction($failure) {
+                                guard let index = session.orderedSteps.firstIndex(where: { $0.id == step.id })
+                                else { throw WorkoutWriteError.invalidStep }
+                                try repo.moveActiveWorkout(session, to: index)
+                                dismiss()
+                            }
+                        } label: {
+                            Label("Go to \(step.order + 1). \(step.title)", systemImage: "arrow.turn.up.left")
+                        }
+                        .disabled(session.status != .inProgress)
+                    }
+                    if session.status == .paused {
+                        Text("Resume the workout to return to a movement.")
+                    }
+                    Text("Saving a partial workout keeps your recorded sets and adds a workout to history. To end without logging, cancel and choose End workout early.")
+                }
+            }
+
             Section("How hard was it?") {
-                Stepper("Effort: \(effort)/10", value: $effort, in: 1...10)
+                Stepper("Effort: \(draft.effort)/10", value: $draft.effort, in: 1...10)
             }
 
             Section("Notes") {
-                TextField("Optional workout notes", text: $notes, axis: .vertical)
+                TextField("Optional workout notes", text: $draft.notes, axis: .vertical)
                     .lineLimit(3...7)
             }
         }
@@ -880,10 +973,29 @@ private struct ActiveWorkoutCompletionView: View {
                 Button("Cancel") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save workout") {
-                    repo.finishActiveWorkout(session, actualEffort: effort, notes: notes)
-                    dismiss()
+                Button(session.isPlanResolved ? "Save workout" : "Save partial") {
+                    if session.isPlanResolved { save() }
+                    else { confirmPartial = true }
                 }
+                .accessibilityIdentifier("active.finish.save")
+            }
+        }
+        .confirmationDialog("Save a partial workout?", isPresented: $confirmPartial, titleVisibility: .visible) {
+            Button("Save partial workout") { save() }
+            Button("Keep reviewing", role: .cancel) {}
+        } message: {
+            Text("This ends the session and logs your recorded work. Unfinished movements will stay marked as unfinished.")
+        }
+        .alert(item: $failure) { $0.alert }
+    }
+
+    private func save() {
+        performWorkoutAction($failure) {
+            switch try draft.save(session, using: repo) {
+            case .saved, .alreadySaved:
+                dismiss()
+            case .needsHistoryReview, .abandoned:
+                throw WorkoutWriteError.staleSession
             }
         }
     }

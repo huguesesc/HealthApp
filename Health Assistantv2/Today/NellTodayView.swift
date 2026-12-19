@@ -214,7 +214,7 @@ struct NellTodayView: View {
                         Text(session.titleSnapshot)
                             .font(Theme.FontToken.cardTitle)
                             .foregroundStyle(NellPalette.textPrimary)
-                        Text("\(Int(session.progressFraction * 100))% complete · \(elapsedLabel(session.elapsedSeconds()))")
+                        Text("\(Int(session.progressFraction * 100))% resolved · \(elapsedLabel(session.elapsedSeconds()))")
                             .font(Theme.FontToken.caption)
                             .foregroundStyle(NellPalette.textSecondary)
                     }
@@ -266,7 +266,7 @@ struct NellTodayView: View {
     }
 
     private var resumableSession: ActiveWorkoutSession? {
-        activeSessions.first { $0.status == .inProgress || $0.status == .paused }
+        ActiveWorkoutSession.resumeOrder(activeSessions).first
     }
 
     private var calorieMetric: NellNutritionMetric {

@@ -1,31 +1,47 @@
 import ActivityKit
+import Foundation
 import SwiftData
 import SwiftUI
 
-struct NellWorkoutActivityProjection: Equatable {
+struct NellWorkoutActivityProjection: Equatable, Sendable {
     let sessionID: UUID
     let state: NellWorkoutActivityAttributes.ContentState
 
+    static func make(sessions: [ActiveWorkoutSession], revealNames: Bool, now: Date = .now) -> Self? {
+        guard let session = ActiveWorkoutSession.resumeOrder(sessions).first else { return nil }
+        return make(session: session, revealNames: revealNames, now: now)
+    }
+
     static func make(session: ActiveWorkoutSession, revealNames: Bool, now: Date = .now) -> Self? {
-        guard session.status == .inProgress || session.status == .paused else { return nil }
+        guard session.isResumable else { return nil }
         let paused = session.status == .paused
         let step = session.currentStep
         let setCount = step?.type.supportsSets == true ? step?.plannedSetCount : nil
         let setIndex = setCount.flatMap { count in step.map { min($0.completedSets + 1, count) } }
         // Anchor is stable across UI refreshes. The system renders the elapsed
         // timer itself, without once-per-second ActivityKit updates.
-        let anchor = paused ? nil : session.activeSegmentStartedAt?.addingTimeInterval(-Double(max(0, session.accumulatedActiveSeconds)))
+        let anchor: Date? = session.activeSegmentStartedAt.flatMap { start in
+            guard !paused, start <= now else { return nil }
+            return start.addingTimeInterval(-Double(max(0, session.accumulatedActiveSeconds)))
+        }
+        let remaining = session.remainingRestSeconds(at: now)
+        let activeRest = (remaining ?? 0) > 0
+        let deadline: Date? = session.restEndsAt.flatMap { end in
+            guard !paused, activeRest, let remaining else { return nil }
+            return min(end, now.addingTimeInterval(Double(remaining)))
+        }
         let state = NellWorkoutActivityAttributes.ContentState(
             title: revealNames ? String(session.titleSnapshot.prefix(80)) : nil,
             exercise: revealNames ? step.map { String($0.title.prefix(80)) } : nil,
-            stepIndex: session.currentStepIndex + 1,
+            stepIndex: (session.selectedStepIndex ?? session.steps.count) + 1,
             stepCount: session.orderedSteps.count,
-            resolvedStepCount: session.orderedSteps.filter { $0.status == .completed || $0.status == .skipped }.count,
+            resolvedStepCount: session.steps.filter(\.isResolved).count,
             setIndex: setIndex, setCount: setCount,
             paused: paused, elapsedAnchor: anchor,
             elapsedSeconds: anchor == nil ? session.elapsedSeconds(at: now) : 0,
-            restEnd: paused ? nil : session.restEndsAt,
-            pausedRestSeconds: paused && session.restStartedAt != nil ? session.remainingRestSeconds(at: now) : nil
+            restEnd: deadline,
+            pausedRestSeconds: paused && activeRest ? remaining : nil,
+            restExpired: remaining == 0
         )
         return Self(sessionID: session.id, state: state)
     }
@@ -56,21 +72,31 @@ final class NellWorkoutActivityCoordinator {
         }
     }
 
+    static func shouldKeepActivity(
+        sessionID: UUID, state: ActivityState, target: NellWorkoutActivityProjection?, alreadyMatched: Bool
+    ) -> Bool {
+        guard let target, !alreadyMatched, sessionID == target.sessionID else { return false }
+        return state == .active || state == .stale
+    }
+
     private func apply(_ projection: NellWorkoutActivityProjection?, mayStart: Bool) async {
         let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
         let target = allowed ? projection : nil
         var matching: Activity<NellWorkoutActivityAttributes>?
         for activity in Activity<NellWorkoutActivityAttributes>.activities {
-            if activity.attributes.sessionID == target?.sessionID,
-               activity.activityState == .active || activity.activityState == .stale,
-               matching == nil {
+            if Self.shouldKeepActivity(
+                sessionID: activity.attributes.sessionID, state: activity.activityState,
+                target: target, alreadyMatched: matching != nil
+            ) {
                 matching = activity
             } else {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
         guard let target else { return }
-        let content = ActivityContent(state: target.state, staleDate: .now.addingTimeInterval(8 * 3600))
+        // WidgetKit can switch to “Rest complete” at the deadline even if
+        // the app is suspended. Paused rests have no running deadline.
+        let content = ActivityContent(state: target.state, staleDate: target.state.restEnd ?? .now.addingTimeInterval(8 * 3600))
         if let matching {
             if matching.content.state != target.state { await matching.update(content) }
         } else if mayStart && revision > 0 && desired == target {
@@ -92,9 +118,8 @@ struct NellWorkoutActivityBridge: ViewModifier {
     @Query(sort: \ActiveWorkoutSession.updatedAt, order: .reverse) private var sessions: [ActiveWorkoutSession]
 
     private var projection: NellWorkoutActivityProjection? {
-        guard onboardingComplete, enabled,
-              let session = sessions.first(where: { $0.status == .inProgress || $0.status == .paused }) else { return nil }
-        return NellWorkoutActivityProjection.make(session: session, revealNames: revealNames)
+        guard onboardingComplete, enabled else { return nil }
+        return NellWorkoutActivityProjection.make(sessions: sessions, revealNames: revealNames)
     }
 
     func body(content: Content) -> some View {

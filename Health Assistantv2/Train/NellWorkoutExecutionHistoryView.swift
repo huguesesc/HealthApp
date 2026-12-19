@@ -66,7 +66,7 @@ struct NellWorkoutExecutionHistoryView: View {
     }
 
     private var resumable: [ActiveWorkoutSession] {
-        sessions.filter { $0.status == .inProgress || $0.status == .paused }
+        ActiveWorkoutSession.resumeOrder(sessions)
     }
 
     private var finished: [ActiveWorkoutSession] {
@@ -85,8 +85,8 @@ struct NellWorkoutExecutionHistoryView: View {
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     NellStatusChip(
-                        title: session.status.displayName,
-                        tone: statusTone(session.status)
+                        title: session.executionLabel,
+                        tone: session.status == .completed && !session.hasSavedWorkout ? .attention : statusTone(session.status)
                     )
 
                     Text(session.titleSnapshot)
@@ -134,8 +134,8 @@ struct NellWorkoutExecutionSummaryView: View {
         NellScreen {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 NellStatusChip(
-                    title: session.status.displayName,
-                    tone: session.status == .completed ? .positive : .neutral
+                    title: session.executionLabel,
+                    tone: session.hasSavedWorkout ? .positive : .neutral
                 )
 
                 Text(session.titleSnapshot)
@@ -203,13 +203,23 @@ struct NellWorkoutExecutionSummaryView: View {
 
             NellCoachSuggestionCard(
                 title: "Stored record",
-                message: session.status == .completed
-                    ? "This execution was converted into the workout record used by Today and Progress."
-                    : "This execution ended early and remains available for factual history without creating a completed workout record."
+                message: recordMessage
             )
         }
         .navigationTitle("Workout Summary")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var recordMessage: String {
+        if session.status == .abandoned {
+            return "This session ended without adding a workout log."
+        }
+        guard session.hasSavedWorkout else {
+            return "Nell can’t verify a workout log for this execution. Check workout history before logging anything manually."
+        }
+        return session.isPlanResolved
+            ? "This workout was saved to history."
+            : "This partial workout was saved with \(session.unresolvedSteps.count) unfinished movements."
     }
 
     private var completedCount: Int {

@@ -14,6 +14,7 @@ struct MovementFeedbackEditorView: View {
     @State private var impactRaw = MovementFeedbackImpact.noticedOnly.rawValue
     @State private var actionRaw = MovementAdjustmentAction.noChange.rawValue
     @State private var note = ""
+    @State private var failure: WorkoutSaveFailure?
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
@@ -95,6 +96,7 @@ struct MovementFeedbackEditorView: View {
             }
         }
         .navigationTitle("Adjust")
+        .alert(item: $failure) { $0.alert }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -115,18 +117,22 @@ struct MovementFeedbackEditorView: View {
         let bodyArea = bodyAreaRaw.isEmpty ? nil : HealthBodyArea(rawValue: bodyAreaRaw)
         let selectedSide = bodyArea == nil ? nil : BodySide(rawValue: sideRaw)
 
-        repo.addMovementFeedback(
-            for: session,
-            step: step,
-            setNumber: setNumber,
-            signal: signal,
-            bodyArea: bodyArea,
-            side: selectedSide,
-            impact: MovementFeedbackImpact(rawValue: impactRaw) ?? .noticedOnly,
-            action: MovementAdjustmentAction(rawValue: actionRaw) ?? .noChange,
-            note: note
-        )
-        dismiss()
+        do {
+            try repo.addMovementFeedback(
+                for: session,
+                step: step,
+                setNumber: setNumber,
+                signal: signal,
+                bodyArea: bodyArea,
+                side: selectedSide,
+                impact: MovementFeedbackImpact(rawValue: impactRaw) ?? .noticedOnly,
+                action: MovementAdjustmentAction(rawValue: actionRaw) ?? .noChange,
+                note: note
+            )
+            dismiss()
+        } catch {
+            failure = WorkoutSaveFailure(error)
+        }
     }
 }
 

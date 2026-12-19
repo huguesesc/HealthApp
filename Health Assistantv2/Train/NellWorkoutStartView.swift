@@ -45,7 +45,7 @@ struct NellWorkoutStartView: View {
                                     Text(session.titleSnapshot)
                                         .font(Theme.FontToken.cardTitle)
                                         .foregroundStyle(NellPalette.textPrimary)
-                                    Text("\(Int(session.progressFraction * 100))% complete")
+                                    Text("\(Int(session.progressFraction * 100))% resolved")
                                         .font(Theme.FontToken.caption)
                                         .foregroundStyle(NellPalette.textSecondary)
                                 }
@@ -151,7 +151,7 @@ struct NellWorkoutStartView: View {
     }
 
     private var resumable: [ActiveWorkoutSession] {
-        sessions.filter { $0.status == .inProgress || $0.status == .paused }
+        ActiveWorkoutSession.resumeOrder(sessions)
     }
 
     private var activePlans: [WorkoutPlan] {

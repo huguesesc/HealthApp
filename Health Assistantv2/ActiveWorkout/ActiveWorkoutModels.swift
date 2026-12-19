@@ -117,15 +117,49 @@ final class ActiveWorkoutSession {
         }
     }
 
+    var isResumable: Bool {
+        statusRaw == ActiveWorkoutStatus.inProgress.rawValue || statusRaw == ActiveWorkoutStatus.paused.rawValue
+    }
+
+    /// One choice across resume cards, shortcuts, launchers and Live Activities.
+    /// Starting one execution and pausing another can give both the same timestamp.
+    static func resumeOrder(_ sessions: [ActiveWorkoutSession]) -> [ActiveWorkoutSession] {
+        sessions.filter(\.isResumable).sorted {
+            if $0.status != $1.status { return $0.status == .inProgress }
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    var hasSavedWorkout: Bool { status == .completed && workoutLogCreated }
+
+    var executionLabel: String {
+        guard status == .completed else { return status.displayName }
+        guard workoutLogCreated else { return "Check workout history" }
+        return isPlanResolved ? "Completed" : "Partial workout saved"
+    }
+
+    var unresolvedSteps: [ActiveWorkoutStep] { orderedSteps.filter { !$0.isResolved } }
+    var isPlanResolved: Bool { !steps.isEmpty && steps.allSatisfy(\.isResolved) }
+
+    // Older versions could leave the cursor past the end with pending work.
+    var selectedStepIndex: Int? { selectedIndex(in: orderedSteps) }
+
+    private func selectedIndex(in ordered: [ActiveWorkoutStep]) -> Int? {
+        if ordered.indices.contains(currentStepIndex) { return currentStepIndex }
+        guard isResumable else { return nil }
+        return ordered.firstIndex { !$0.isResolved }
+    }
+
     var currentStep: ActiveWorkoutStep? {
         let ordered = orderedSteps
-        guard ordered.indices.contains(currentStepIndex) else { return nil }
-        return ordered[currentStepIndex]
+        guard let index = selectedIndex(in: ordered) else { return nil }
+        return ordered[index]
     }
 
     var progressFraction: Double {
         guard !steps.isEmpty else { return 0 }
-        let resolved = steps.filter { $0.status == .completed || $0.status == .skipped }.count
+        let resolved = steps.filter(\.isResolved).count
         return min(max(Double(resolved) / Double(steps.count), 0), 1)
     }
 
@@ -138,11 +172,15 @@ final class ActiveWorkoutSession {
     }
 
     func remainingRestSeconds(at date: Date = .now) -> Int? {
-        if status == .paused, restStartedAt != nil, restEndsAt == nil {
-            return restDurationSeconds
+        guard isResumable, restStartedAt != nil else { return nil }
+        if status == .paused {
+            // Older versions left the deadline on already expired paused rests.
+            return restEndsAt == nil ? max(restDurationSeconds ?? 0, 0) : 0
         }
         guard let restEndsAt else { return nil }
-        return max(Int(ceil(restEndsAt.timeIntervalSince(date))), 0)
+        // A backwards wall-clock change must never extend the original interval.
+        let limit = min(max(restDurationSeconds ?? 3600, 0), 3600)
+        return Int(min(max(ceil(restEndsAt.timeIntervalSince(date)), 0), Double(limit)))
     }
 }
 
@@ -256,6 +294,8 @@ final class ActiveWorkoutStep {
         ActiveWorkoutStepStatus(rawValue: statusRaw) ?? .pending
     }
 
+    var isResolved: Bool { status == .completed || status == .skipped }
+
     var plannedSetCount: Int {
         max(plannedSets ?? 1, 1)
     }
@@ -292,7 +332,8 @@ final class ActiveWorkoutStep {
     func timerElapsedSeconds(at date: Date = .now) -> Int {
         var total = timerAccumulatedSeconds
         if timerIsRunning, let timerStartedAt {
-            total += max(Int(date.timeIntervalSince(timerStartedAt)), 0)
+            let end = session?.status == .paused ? min(date, session?.updatedAt ?? date) : date
+            total += max(Int(end.timeIntervalSince(timerStartedAt)), 0)
         }
         return max(total, 0)
     }

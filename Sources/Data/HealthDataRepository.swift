@@ -17,8 +17,13 @@ import SwiftData
 struct HealthDataRepository {
     let context: ModelContext
 
-    init(context: ModelContext) {
+    // A throwing pre-save hook lets tests fail after staging without replacing
+    // SwiftData's real save on the successful path.
+    let beforeWorkoutSave: (@MainActor (ModelContext) throws -> Void)?
+
+    init(context: ModelContext, beforeWorkoutSave: (@MainActor (ModelContext) throws -> Void)? = nil) {
         self.context = context
+        self.beforeWorkoutSave = beforeWorkoutSave
     }
 
     // MARK: - Writes (each also records an ActivityEvent)

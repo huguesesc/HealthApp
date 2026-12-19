@@ -33,7 +33,7 @@ struct MovementFeedbackAndMarkdownTests {
             )
         }
 
-        return (repo, try #require(repo.startActiveWorkout(from: plan)))
+        return (repo, try #require(try repo.startActiveWorkout(from: plan)))
     }
 
     @Test func feedbackKeepsExactUserReportedExecutionContext() throws {
@@ -42,8 +42,9 @@ struct MovementFeedbackAndMarkdownTests {
         let step = try #require(session.currentStep)
         step.actualReps = 6
         step.actualWeightKilograms = 10
+        try context.save()
 
-        let saved = repo.addMovementFeedback(
+        let saved = try repo.addMovementFeedback(
             for: session,
             step: step,
             setNumber: 1,
@@ -79,7 +80,7 @@ struct MovementFeedbackAndMarkdownTests {
         let (repo, session) = try makeActiveWorkout(context: context, stepCount: 2)
         let first = try #require(session.currentStep)
 
-        repo.addMovementFeedback(
+        try repo.addMovementFeedback(
             for: session,
             step: first,
             setNumber: 1,
@@ -103,5 +104,24 @@ struct MovementFeedbackAndMarkdownTests {
         )
 
         #expect(String(rendered.characters) == "Strong guidance with details.")
+    }
+
+    @Test func feedbackAndSkipRollBackTogether() throws {
+        enum Failure: Error { case injected }
+        let context = makeContext()
+        let (_, session) = try makeActiveWorkout(context: context, stepCount: 2)
+        let first = try #require(session.currentStep)
+        let failing = HealthDataRepository(context: context) { _ in throw Failure.injected }
+        #expect(throws: Failure.self) {
+            try failing.addMovementFeedback(
+                for: session, step: first, setNumber: 1, signal: .equipmentIssue,
+                bodyArea: nil, side: nil, impact: .stoppedExercise, action: .skippedStep, note: nil
+            )
+        }
+        #expect(session.currentStep?.id == first.id && first.status == .active)
+        #expect(!context.hasChanges)
+        let fresh = ModelContext(context.container)
+        #expect(try fresh.fetchCount(FetchDescriptor<MovementFeedbackEntry>()) == 0)
+        #expect(try fresh.fetch(FetchDescriptor<ActiveWorkoutSession>()).first?.currentStepIndex == 0)
     }
 }

@@ -33,7 +33,7 @@ struct NellActiveWorkoutContainerView: View {
     /// not merely the fact that every step has been resolved. Until the user
     /// confirms effort/notes and saves, ActiveWorkoutView must remain available.
     private var isComplete: Bool {
-        session.status == .completed && session.workoutLogCreated
+        session.hasSavedWorkout
     }
 
     var body: some View {
@@ -157,7 +157,7 @@ struct NellActiveWorkoutContainerView: View {
                         .frame(width: 132, height: 132)
 
                     VStack(spacing: Theme.Spacing.xs) {
-                        Text("Workout complete")
+                        Text(session.isPlanResolved ? "Workout saved" : "Partial workout saved")
                             .font(Theme.FontToken.largeScreenTitle)
                             .foregroundStyle(NellPalette.textPrimary)
 
@@ -178,14 +178,14 @@ struct NellActiveWorkoutContainerView: View {
                             Divider()
 
                             completionMetric(
-                                title: "Progress",
-                                value: "100%",
+                                title: "Movements completed",
+                                value: "\(session.steps.filter { $0.status == .completed }.count) of \(session.steps.count)",
                                 symbol: "checkmark.circle.fill"
                             )
                         }
                     }
 
-                    Text("The completed session is stored locally and will appear in Progress.")
+                    Text("Your workout is saved locally and will appear in Progress.")
                         .font(Theme.FontToken.secondaryBody)
                         .foregroundStyle(NellPalette.textSecondary)
                         .multilineTextAlignment(.center)
@@ -233,10 +233,10 @@ struct NellActiveWorkoutLauncherView: View {
             if let session {
                 NellActiveWorkoutContainerView(session: session)
             } else if let errorMessage {
-                NellErrorState(
-                    title: "Cannot start workout",
-                    message: errorMessage
-                )
+                VStack {
+                    NellErrorState(title: "Cannot start workout", message: errorMessage)
+                    Button("Try again") { prepare() }
+                }
                 .padding(NellLayout.screenPadding)
             } else {
                 VStack(spacing: Theme.Spacing.md) {
@@ -254,17 +254,13 @@ struct NellActiveWorkoutLauncherView: View {
     }
 
     private func prepare() {
-        if let existing = repo.resumableActiveWorkouts().first(where: {
-            $0.sourcePlanIDSnapshot == plan.id
-        }) {
-            session = existing
-            return
+        do {
+            session = try repo.launchActiveWorkout(from: plan)
+            if session == nil {
+                errorMessage = "Add at least one step to this plan before starting it."
+            }
+        } catch {
+            errorMessage = WorkoutSaveFailure(error).message
         }
-
-        guard let created = repo.startActiveWorkout(from: plan) else {
-            errorMessage = "Add at least one step to this plan before starting it."
-            return
-        }
-        session = created
     }
 }

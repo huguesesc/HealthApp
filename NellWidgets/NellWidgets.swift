@@ -55,7 +55,7 @@ private struct NellShortcutContent: View {
 struct NellWorkoutLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: NellWorkoutActivityAttributes.self) { context in
-            NellWorkoutActivityCard(state: context.state)
+            NellWorkoutActivityCard(state: context.state, isStale: context.isStale)
                 .activityBackgroundTint(Color(.systemBackground))
                 .widgetURL(NellWorkoutLink.url(for: context.attributes.sessionID))
         } dynamicIsland: { context in
@@ -64,10 +64,13 @@ struct NellWorkoutLiveActivity: Widget {
                     Label("Nell", systemImage: "dumbbell").font(.caption)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    NellWorkoutActivityTimer(state: context.state)
+                    NellWorkoutActivityTimer(state: context.state, isStale: context.isStale)
                         .font(.headline.monospacedDigit())
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    if context.state.restPhase(at: .now, isStale: context.isStale) == .expired {
+                        Text("Rest complete").font(.caption)
+                    }
                     Text(context.state.exercise ?? (context.state.paused ? "Workout paused" : "Workout in progress"))
                         .font(.headline).lineLimit(1)
                     Text("Step \(min(context.state.stepIndex, context.state.stepCount)) of \(context.state.stepCount)")
@@ -76,7 +79,7 @@ struct NellWorkoutLiveActivity: Widget {
             } compactLeading: {
                 Image(systemName: "dumbbell").foregroundStyle(.green)
             } compactTrailing: {
-                NellWorkoutActivityTimer(state: context.state)
+                NellWorkoutActivityTimer(state: context.state, isStale: context.isStale)
                     .font(.caption2.monospacedDigit())
                     .frame(maxWidth: 56)
             } minimal: {

@@ -66,7 +66,7 @@ struct WorkoutStartView: View {
     }
 
     private var resumableSessions: [ActiveWorkoutSession] {
-        sessions.filter { $0.status == .inProgress || $0.status == .paused }
+        ActiveWorkoutSession.resumeOrder(sessions)
     }
 
     private var recentSessions: [ActiveWorkoutSession] {
@@ -93,9 +93,9 @@ struct WorkoutStartView: View {
 
     private func sessionLabel(_ session: ActiveWorkoutSession) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: session.status == .completed ? "checkmark.circle.fill" : "figure.run.circle.fill")
+            Image(systemName: session.hasSavedWorkout ? "checkmark.circle.fill" : "figure.run.circle.fill")
                 .font(.title3)
-                .foregroundStyle(session.status == .completed ? Theme.moss : Theme.honey)
+                .foregroundStyle(session.hasSavedWorkout ? Theme.moss : Theme.honey)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
                 Text(session.titleSnapshot)
@@ -116,7 +116,7 @@ struct WorkoutStartView: View {
     }
 
     private func sessionDetail(_ session: ActiveWorkoutSession) -> String {
-        var parts = [session.status.displayName]
+        var parts = [session.executionLabel]
         let elapsed = session.elapsedSeconds(at: session.completedAt ?? .now)
         parts.append(elapsed < 60 ? "\(elapsed) sec" : "\(elapsed / 60) min")
         if let location = session.locationNameSnapshot { parts.append(location) }

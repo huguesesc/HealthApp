@@ -32,7 +32,7 @@ extension HealthDataRepository {
         impact: MovementFeedbackImpact,
         action: MovementAdjustmentAction,
         note: String?
-    ) -> MovementFeedbackEntry {
+    ) throws -> MovementFeedbackEntry {
         let cleanedNote = note?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .nilIfBlank
@@ -58,16 +58,7 @@ extension HealthDataRepository {
             actualDurationSecondsSnapshot: step.actualDurationSeconds,
             userReported: true
         )
-        context.insert(entry)
-
-        if action == .skippedStep,
-           session.status == .inProgress,
-           step.status != .completed,
-           step.status != .skipped {
-            skipActiveWorkoutStep(step)
-        }
-
-        persistMovementFeedbackChanges()
+        try saveWorkoutFeedback(entry, for: session, step: step, skip: action == .skippedStep)
         return entry
     }
 
@@ -121,10 +112,6 @@ extension HealthDataRepository {
         _ descriptor: FetchDescriptor<T>
     ) -> [T] {
         (try? context.fetch(descriptor)) ?? []
-    }
-
-    private func persistMovementFeedbackChanges() {
-        try? context.save()
     }
 }
 
