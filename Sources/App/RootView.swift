@@ -8,18 +8,21 @@ struct RootView: View {
     @AppStorage("nell.onboarding.completed") private var onboardingComplete = false
     @AppStorage("nell.appearance") private var appearance = NellAppearancePreference.system.rawValue
 
+    @State private var migrationFailed = false
+
     var body: some View {
         Group {
             if onboardingComplete {
                 NellAppShellView()
-                    .onAppear {
-                        NellOnboardingProfileSynchronizer.synchronize(
-                            context: modelContext,
-                            force: false
-                        )
+                    .onAppear(perform: migrateOnboarding)
+                    .alert("Could not import setup", isPresented: $migrationFailed) {
+                        Button("Retry", action: migrateOnboarding)
+                        Button("Later", role: .cancel) {}
+                    } message: {
+                        Text("Your saved profile is unchanged. Nell can try again on the next launch.")
                     }
             } else {
-                NellOnboardingView(isComplete: onboardingBinding)
+                NellOnboardingView(mode: .initial)
             }
         }
         .preferredColorScheme(preferredColorScheme)
@@ -27,19 +30,12 @@ struct RootView: View {
         .modifier(NellPrivacyGate())
     }
 
-    private var onboardingBinding: Binding<Bool> {
-        Binding(
-            get: { onboardingComplete },
-            set: { completed in
-                if completed {
-                    NellOnboardingProfileSynchronizer.synchronize(
-                        context: modelContext,
-                        force: true
-                    )
-                }
-                onboardingComplete = completed
-            }
-        )
+    private func migrateOnboarding() {
+        do {
+            try NellOnboardingProfileSynchronizer(context: modelContext).migrateIfNeeded()
+        } catch {
+            migrationFailed = true
+        }
     }
 
     private var preferredColorScheme: ColorScheme? {

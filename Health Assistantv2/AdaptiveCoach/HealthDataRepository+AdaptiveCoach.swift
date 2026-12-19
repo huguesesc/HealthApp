@@ -73,7 +73,12 @@ extension HealthDataRepository {
     }
 
     func existingProfile() -> HealthProfile? {
-        fetchCoachModels(
+        try? existingProfileChecked()
+    }
+
+    /// A failed read must never be treated as permission to insert a new profile.
+    func existingProfileChecked() throws -> HealthProfile? {
+        try context.fetch(
             FetchDescriptor<HealthProfile>(
                 sortBy: [SortDescriptor(\HealthProfile.createdAt, order: .forward)]
             )

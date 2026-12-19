@@ -6,7 +6,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
 
-    @AppStorage("nell.onboarding.completed") private var onboardingComplete = false
+    @State private var replayingSetup = false
 
     @AppStorage(NellAIConnection.consentKey) private var aiConsentData = Data()
     @State private var isHealthSyncing = false
@@ -34,6 +34,9 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.GradientToken.grouped)
         .navigationTitle("Settings")
+        .fullScreenCover(isPresented: $replayingSetup) {
+            NellOnboardingView(mode: .replay)
+        }
     }
 
     private var profileSection: some View {
@@ -62,7 +65,7 @@ struct SettingsView: View {
             }
 
             Button {
-                onboardingComplete = false
+                replayingSetup = true
             } label: {
                 Label("Show first-run setup again", systemImage: "arrow.counterclockwise")
             }

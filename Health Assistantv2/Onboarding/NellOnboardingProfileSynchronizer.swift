@@ -1,154 +1,179 @@
 import Foundation
 import SwiftData
 
-/// Bridges the lightweight onboarding draft into the SwiftData records used by
-/// Coach context. AppStorage remains only a draft cache for onboarding replay;
-/// HealthProfile and HealthConsideration are the authoritative persisted data.
+enum NellOnboardingError: LocalizedError, Equatable {
+    case pendingChanges, staleDraft, ambiguousMovement, reviewRequired
+
+    var errorDescription: String? {
+        switch self {
+        case .pendingChanges: "Other edits are still pending. Finish saving them and try again."
+        case .staleDraft: "Your saved details changed during setup. Reload them before reviewing changes."
+        case .ambiguousMovement: "More than one setup note is active. Review your movement considerations in Settings."
+        case .reviewRequired: "Review your changes before saving."
+        }
+    }
+}
+
 @MainActor
-enum NellOnboardingProfileSynchronizer {
-    private static let goalsKey = "nell.profile.goals"
-    private static let trainingContextKey = "nell.profile.trainingContext"
-    private static let movementNotesKey = "nell.profile.movementNotes"
-    private static let migrationVersionKey = "nell.profile.swiftDataMigrationVersion"
-    private static let currentMigrationVersion = 1
+struct NellOnboardingProfileSynchronizer {
+    private enum Key {
+        static let completed = "nell.onboarding.completed"
+        static let name = "nell.profile.displayName"
+        static let goals = "nell.profile.goals"
+        static let training = "nell.profile.trainingContext"
+        static let movement = "nell.profile.movementNotes"
+        static let migration = "nell.profile.swiftDataMigrationVersion"
+    }
 
-    private static let trainingContextPrefix = "Nell onboarding training context:"
-    private static let movementConsiderationTitle = "Onboarding movement considerations"
+    private static let migrationVersion = 2
+    private let context: ModelContext
+    private let defaults: UserDefaults
+    private let readProfile: @MainActor (ModelContext) throws -> HealthProfile?
+    private let beforeSave: (@MainActor (ModelContext) throws -> Void)?
 
-    static func synchronize(
-        context: ModelContext,
-        defaults: UserDefaults = .standard,
-        force: Bool = false
-    ) {
-        let migratedVersion = defaults.integer(forKey: migrationVersionKey)
-        guard force || migratedVersion < currentMigrationVersion else { return }
+    init(context: ModelContext, defaults: UserDefaults = .standard,
+         readProfile: @escaping @MainActor (ModelContext) throws -> HealthProfile? = {
+             try HealthDataRepository(context: $0).existingProfileChecked()
+         },
+         beforeSave: (@MainActor (ModelContext) throws -> Void)? = nil) {
+        self.context = context
+        self.defaults = defaults
+        self.readProfile = readProfile
+        self.beforeSave = beforeSave
+    }
 
-        let repository = HealthDataRepository(context: context)
-        let profile = repository.currentProfile()
+    /// Reading and discarding a session never creates records or writes preferences.
+    func load(_ mode: NellOnboardingMode) throws -> NellOnboardingSession {
+        try records(in: context, mode: mode).session
+    }
 
-        if let rawGoals = defaults.string(forKey: goalsKey), !rawGoals.trimmed.isEmpty {
-            let goals = parsedGoals(rawGoals)
-            if !goals.isEmpty {
-                profile.primaryGoalRaw = primaryGoal(for: goals).rawValue
-                profile.goalDetail = "Onboarding goals: "
-                    + goals.map(\.displayName).joined(separator: ", ")
+    private func records(in context: ModelContext, mode: NellOnboardingMode) throws
+        -> (session: NellOnboardingSession, profile: HealthProfile?, movement: HealthConsideration?, hasNotes: Bool) {
+        let profile = try readProfile(context)
+        let notes = try context.fetch(FetchDescriptor<HealthConsideration>())
+        let owned = notes.filter {
+            $0.sourceRaw == HealthConsiderationSource.onboarding.rawValue && $0.confirmedByUser &&
+                ($0.statusRaw == HealthConsiderationStatus.active.rawValue ||
+                 $0.statusRaw == HealthConsiderationStatus.monitoring.rawValue)
+        }
+        guard owned.count <= 1 else { throw NellOnboardingError.ambiguousMovement }
+        let session = NellOnboardingSession(mode: mode, profile: profile, movement: owned.first,
+                                            name: defaults.string(forKey: Key.name) ?? "")
+        return (session, profile, owned.first, !notes.isEmpty)
+    }
+
+    /// Version 1 already copied onboarding data. Its drafts are stale even if
+    /// the person subsequently removed a field or archived a consideration.
+    func migrateIfNeeded() throws {
+        let version = defaults.integer(forKey: Key.migration)
+        guard defaults.bool(forKey: Key.completed), version < Self.migrationVersion else { return }
+        try transaction {
+            let current = try records(in: context, mode: .initial)
+            guard version == 0, current.profile == nil else { return }
+
+            var draft = current.session.draft
+            let raw = defaults.string(forKey: Key.goals) ?? ""
+            draft.goals = Set(raw.split(separator: ",").compactMap {
+                NellOnboardingGoal(rawValue: String($0).trimmed)
+            })
+            draft.trainingContext = defaults.string(forKey: Key.training).flatMap(NellTrainingContext.init(rawValue:))
+            // Pre-origin notes cannot reliably be distinguished from user entries.
+            if !current.hasNotes {
+                draft.movementNotes = defaults.string(forKey: Key.movement) ?? ""
             }
+            let changes = current.session.changes(to: draft)
+            if !changes.isEmpty { stage(changes, profile: nil, movement: nil) }
         }
-
-        if let rawContext = defaults.string(forKey: trainingContextKey),
-           let trainingContext = OnboardingTrainingContext(rawValue: rawContext) {
-            profile.generalPreferences = replacingTaggedLine(
-                in: profile.generalPreferences,
-                prefix: trainingContextPrefix,
-                value: trainingContext.displayName
-            )
-        }
-
-        repository.profileDidChange(profile)
-        synchronizeMovementConsideration(repository: repository, defaults: defaults)
-        defaults.set(currentMigrationVersion, forKey: migrationVersionKey)
+        finishMigration()
     }
 
-    private static func synchronizeMovementConsideration(
-        repository: HealthDataRepository,
-        defaults: UserDefaults
-    ) {
-        guard defaults.object(forKey: movementNotesKey) != nil else { return }
-
-        let notes = (defaults.string(forKey: movementNotesKey) ?? "").trimmed
-        let existing = repository.allConsiderations().first {
-            $0.title == movementConsiderationTitle
+    func synchronize(_ changes: NellOnboardingChanges, approved: Bool = false) throws {
+        let session = changes.session
+        if session.mode == .replay && changes.isEmpty { return }
+        guard !changes.requiresReview || approved else { throw NellOnboardingError.reviewRequired }
+        if changes.personalChanged && !changes.draft.personalHealth.isValid {
+            throw NellPersonalHealthError.invalidBirthYear
         }
 
-        guard !notes.isEmpty else {
-            if let existing, existing.status != .archived {
-                repository.archiveConsideration(existing)
+        try transaction {
+            let current = try records(in: context, mode: session.mode)
+            // Registered models can lag a commit made in another context.
+            guard current.session == session,
+                  try records(in: ModelContext(context.container), mode: session.mode).session == session else {
+                throw NellOnboardingError.staleDraft
             }
-            return
+            stage(changes, profile: current.profile, movement: current.movement)
         }
 
-        if let existing {
-            existing.bodyAreaRaw = HealthBodyArea.other.rawValue
-            existing.sideRaw = BodySide.unspecified.rawValue
-            existing.categoryRaw = HealthConsiderationCategory.custom.rawValue
-            existing.userDescription = notes
-            existing.statusRaw = HealthConsiderationStatus.active.rawValue
-            existing.confirmedByUser = true
-            repository.considerationDidChange(existing)
-        } else {
-            repository.addConsideration(
-                HealthConsideration(
-                    title: movementConsiderationTitle,
-                    bodyArea: .other,
-                    side: .unspecified,
-                    category: .custom,
-                    userDescription: notes,
-                    status: .active
-                )
-            )
+        if defaults === UserDefaults.standard, changes.affectsSharedDemographics {
+            NellAIConnection.invalidateContext()
+        }
+        if changes.nameChanged {
+            defaults.set(changes.draft.displayName, forKey: Key.name)
+        }
+        if session.mode == .initial {
+            finishMigration()
+            defaults.set(true, forKey: Key.completed)
         }
     }
 
-    private static func parsedGoals(_ rawValue: String) -> [OnboardingGoal] {
-        let selected = Set(
-            rawValue
-                .split(separator: ",")
-                .compactMap { OnboardingGoal(rawValue: String($0)) }
-        )
-        return OnboardingGoal.allCases.filter(selected.contains)
-    }
+    private func stage(_ changes: NellOnboardingChanges, profile existing: HealthProfile?,
+                       movement: HealthConsideration?) {
+        let draft = changes.draft
+        let needsProfile = existing == nil && (changes.session.mode == .initial || changes.movementChanged)
+        if changes.profileChanged || needsProfile {
+            let profile = existing ?? HealthProfile()
+            if existing == nil { context.insert(profile) }
+            if changes.goalsChanged {
+                profile.primaryGoalRaw = draft.primaryGoal.rawValue
+                profile.goalDetail = draft.goalDetail
+            }
+            if changes.trainingChanged {
+                profile.generalPreferences = changes.session.preferences(setting: draft.trainingContext)
+            }
+            if changes.personalChanged {
+                draft.personalHealth.applyChanges(from: changes.session.draft.personalHealth, to: profile)
+            }
+            profile.updatedAt = .now
+        }
 
-    private static func primaryGoal(for goals: [OnboardingGoal]) -> CoachGoal {
-        if goals.contains(.strength) { return .buildStrength }
-        if goals.contains(.fitness) { return .improveEndurance }
-        return .generalHealth
-    }
-
-    private static func replacingTaggedLine(
-        in existingValue: String?,
-        prefix: String,
-        value: String
-    ) -> String {
-        var lines = (existingValue ?? "")
-            .split(separator: "\n", omittingEmptySubsequences: true)
-            .map(String.init)
-            .filter { !$0.hasPrefix(prefix) }
-
-        lines.append("\(prefix) \(value)")
-        return lines.joined(separator: "\n")
-    }
-}
-
-private enum OnboardingGoal: String, CaseIterable {
-    case everydayHealth
-    case strength
-    case fitness
-    case nutrition
-    case consistency
-
-    var displayName: String {
-        switch self {
-        case .everydayHealth: return "Everyday health"
-        case .strength: return "Build strength"
-        case .fitness: return "Improve fitness"
-        case .nutrition: return "Understand nutrition"
-        case .consistency: return "Build consistency"
+        guard changes.movementChanged else { return }
+        if let movement {
+            if draft.movementNotes.isEmpty {
+                movement.statusRaw = HealthConsiderationStatus.archived.rawValue
+            } else {
+                movement.userDescription = draft.movementNotes
+            }
+            movement.updatedAt = .now
+        } else if !draft.movementNotes.isEmpty {
+            let note = HealthConsideration(title: "Onboarding movement considerations",
+                                           userDescription: draft.movementNotes)
+            note.sourceRaw = HealthConsiderationSource.onboarding.rawValue
+            context.insert(note)
         }
     }
-}
 
-private enum OnboardingTrainingContext: String {
-    case home
-    case gym
-    case outdoors
-    case mixed
-
-    var displayName: String {
-        switch self {
-        case .home: return "Mostly at home"
-        case .gym: return "Mostly at a gym"
-        case .outdoors: return "Mostly outdoors"
-        case .mixed: return "A mix of settings"
+    /// No suspension or intermediate repository saves. Never roll back edits
+    /// that were already pending when the person pressed Save.
+    private func transaction(_ stage: () throws -> Void) throws {
+        guard !context.hasChanges else { throw NellOnboardingError.pendingChanges }
+        let autosave = context.autosaveEnabled
+        context.autosaveEnabled = false
+        defer { context.autosaveEnabled = autosave }
+        do {
+            try stage()
+            try beforeSave?(context)
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
         }
+    }
+
+    private func finishMigration() {
+        for key in [Key.goals, Key.training, Key.movement] {
+            defaults.removeObject(forKey: key)
+        }
+        defaults.set(Self.migrationVersion, forKey: Key.migration)
     }
 }

@@ -127,6 +127,7 @@ enum HealthConsiderationStatus: String, CaseIterable, Codable, Identifiable {
 
 enum HealthConsiderationSource: String, Codable {
     case userEntered = "user_entered"
+    case onboarding
 }
 
 enum BodyMetricSource: String, Codable {

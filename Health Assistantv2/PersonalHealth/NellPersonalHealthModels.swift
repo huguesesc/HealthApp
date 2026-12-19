@@ -54,6 +54,25 @@ struct NellPersonalHealthDraft: Equatable {
         cycleTracking = profile.isCycleTrackingEnabled
     }
 
+    /// Stage only edited fields during setup so nil preferences and unrecognized
+    /// stored values survive unrelated changes. The caller owns the save.
+    @MainActor
+    func applyChanges(from original: Self? = nil, to profile: HealthProfile) {
+        if original?.sex != sex {
+            profile.sexForHealthRaw = sex == .unspecified ? nil : sex.rawValue
+        }
+        if original?.birthYearText != birthYearText || original?.birthdayText != birthdayText {
+            profile.birthYear = validatedBirthYear
+            profile.birthDateKey = validatedBirthday
+        }
+        if original?.shareWithCoach != shareWithCoach {
+            profile.sharePersonalHealthContext = shareWithCoach
+        }
+        if original?.cycleTracking != cycleTracking {
+            profile.cycleTrackingEnabled = cycleTracking
+        }
+    }
+
     var validatedBirthday: String? {
         let key = birthdayText.trimmed
         guard key >= "1900-01-01", key <= NellCycleDate.key(for: .now),
@@ -191,16 +210,12 @@ extension HealthDataRepository {
     /// touched by this action if persistence fails; do not discard other edits.
     func savePersonalHealth(_ draft: NellPersonalHealthDraft) throws {
         guard draft.isValid else { throw NellPersonalHealthError.invalidBirthYear }
-        let existing = existingProfile()
+        let existing = try existingProfileChecked()
         let profile = existing ?? HealthProfile()
         let old = (profile.sexForHealthRaw, profile.birthYear, profile.sharePersonalHealthContext,
                    profile.cycleTrackingEnabled, profile.updatedAt, profile.birthDateKey)
         if existing == nil { context.insert(profile) }
-        profile.sexForHealthRaw = draft.sex == .unspecified ? nil : draft.sex.rawValue
-        profile.birthYear = draft.validatedBirthYear
-        profile.birthDateKey = draft.validatedBirthday
-        profile.sharePersonalHealthContext = draft.shareWithCoach
-        profile.cycleTrackingEnabled = draft.cycleTracking
+        draft.applyChanges(to: profile)
         profile.updatedAt = .now
         do {
             try context.save()

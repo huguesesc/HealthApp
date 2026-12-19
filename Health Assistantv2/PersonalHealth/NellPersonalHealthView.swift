@@ -140,6 +140,7 @@ struct NellPersonalHealthSettingsView: View {
     var body: some View {
         NellScreen {
             NellPersonalHealthFields(draft: $draft)
+                .disabled(!loaded)
             Button("Save personal details", action: save)
                 .buttonStyle(.nellPrimary)
                 .disabled(!loaded || !draft.isValid || draft == original)
@@ -148,6 +149,9 @@ struct NellPersonalHealthSettingsView: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(NellPalette.destructive)
                     .font(Theme.FontToken.secondaryBody)
+            }
+            if !loaded, error != nil {
+                Button("Try again", action: load)
             }
             if saved {
                 NellConfirmationCard(title: "Personal details saved", message: "Your choices are stored on this device.")
@@ -162,17 +166,25 @@ struct NellPersonalHealthSettingsView: View {
         .navigationTitle("Personal health")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
-        .onAppear {
-            guard !loaded else { return }
-            if let profile = repo.existingProfile() {
+        .onAppear(perform: load)
+        .onChange(of: draft) {
+            guard loaded else { return }
+            saved = false
+            error = nil
+        }
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        do {
+            if let profile = try repo.existingProfileChecked() {
                 draft = NellPersonalHealthDraft(profile: profile)
             }
             original = draft
             loaded = true
-        }
-        .onChange(of: draft) {
-            saved = false
             error = nil
+        } catch {
+            self.error = "Could not read your personal details. Try again before editing."
         }
     }
 

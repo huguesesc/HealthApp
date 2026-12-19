@@ -1,76 +1,109 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 struct NellOnboardingView: View {
     @Environment(\.modelContext) private var modelContext
-    @Binding var isComplete: Bool
+    @Environment(\.dismiss) private var dismiss
+    let mode: NellOnboardingMode
 
-    @AppStorage("nell.profile.displayName") private var storedDisplayName = ""
-    @AppStorage("nell.profile.goals") private var storedGoals = ""
-    @AppStorage("nell.profile.trainingContext") private var storedTrainingContext = ""
-    @AppStorage("nell.profile.movementNotes") private var storedMovementNotes = ""
-
+    @State private var session: NellOnboardingSession?
+    @State private var draft = NellOnboardingDraft()
+    @State private var review: NellOnboardingChanges?
     @State private var step = 0
-    @State private var displayName = ""
-    @State private var selectedGoals: Set<NellOnboardingGoal> = []
-    @State private var trainingContext: NellTrainingContext = .mixed
-    @State private var movementNotes = ""
-    @State private var personalHealth = NellPersonalHealthDraft()
-    @State private var personalHealthError: String?
+    @State private var message: String?
+    @State private var needsReload = false
 
     private let finalStep = 5
+    private var synchronizer: NellOnboardingProfileSynchronizer {
+        NellOnboardingProfileSynchronizer(context: modelContext)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             onboardingProgress
-
-            TabView(selection: $step) {
-                WelcomeOnboardingPage()
-                    .tag(0)
-
-                GoalsOnboardingPage(selectedGoals: $selectedGoals)
-                    .tag(1)
-
-                TrainingOnboardingPage(
-                    displayName: $displayName,
-                    trainingContext: $trainingContext
-                )
-                .tag(2)
-
-                OnboardingPageContainer {
-                    NellPersonalHealthFields(draft: $personalHealth, showCycleForEveryone: false)
+            if let session {
+                if let review {
+                    reviewPage(review)
+                } else {
+                    pages(session)
                 }
-                .tag(3)
-
-                MovementOnboardingPage(notes: $movementNotes)
-                    .tag(4)
-
-                IntegrationsOnboardingPage()
-                    .tag(5)
+            } else {
+                Spacer()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .animation(.easeInOut(duration: Theme.Motion.tabTransition), value: step)
 
-            if let personalHealthError {
-                Text(personalHealthError)
+            if let message {
+                Text(message)
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.destructive)
                     .padding(.horizontal, NellLayout.screenPadding)
             }
-
-            onboardingControls
+            if session == nil || needsReload {
+                Button(needsReload ? "Discard draft and reload" : "Retry loading", action: load)
+                    .buttonStyle(.nellPrimary)
+                    .padding(NellLayout.screenPadding)
+            } else {
+                onboardingControls
+            }
         }
         .background(Theme.GradientToken.screen.ignoresSafeArea())
         .interactiveDismissDisabled()
-        .onAppear(perform: loadStoredProfile)
+        .onAppear { if session == nil { load() } }
+    }
+
+    private func pages(_ session: NellOnboardingSession) -> some View {
+        TabView(selection: $step) {
+            WelcomeOnboardingPage()
+                .tag(0)
+
+            GoalsOnboardingPage(selectedGoals: $draft.goals, currentGoal: session.goalSummary)
+                .tag(1)
+
+            TrainingOnboardingPage(displayName: $draft.displayName, trainingContext: $draft.trainingContext)
+                .tag(2)
+
+            OnboardingPageContainer {
+                NellPersonalHealthFields(draft: $draft.personalHealth, showCycleForEveryone: false)
+            }
+            .tag(3)
+
+            MovementOnboardingPage(notes: $draft.movementNotes, currentTitle: session.movementTitle)
+                .tag(4)
+
+            IntegrationsOnboardingPage()
+                .tag(5)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .animation(.easeInOut(duration: Theme.Motion.tabTransition), value: step)
+    }
+
+    private func reviewPage(_ changes: NellOnboardingChanges) -> some View {
+        OnboardingPageContainer {
+            VStack(alignment: .leading, spacing: NellLayout.sectionSpacing) {
+                OnboardingTitle(title: "Review changes", subtitle: "Only the details shown here will change.")
+                ForEach(changes.rows) { row in
+                    NellCard {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            Text(row.label).font(Theme.FontToken.cardTitle)
+                            Text("Current: \(row.previous)").foregroundStyle(NellPalette.textSecondary)
+                            Text("New: \(row.proposed)")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
     }
 
     private var onboardingProgress: some View {
         VStack(spacing: Theme.Spacing.xs) {
             HStack {
-                Text("Set up Nell")
-                    .font(Theme.FontToken.caption)
-                    .foregroundStyle(NellPalette.textSecondary)
+                if mode == .replay {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                } else {
+                    Text("Set up Nell")
+                        .font(Theme.FontToken.caption)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
                 Spacer()
                 Text("\(step + 1) of \(finalStep + 1)")
                     .font(Theme.FontToken.caption)
@@ -85,65 +118,68 @@ struct NellOnboardingView: View {
         .padding(.top, Theme.Spacing.sm)
     }
 
+    private var actionTitle: String {
+        if review != nil { return "Save changes" }
+        guard step == finalStep else { return "Continue" }
+        if session?.changes(to: draft).requiresReview == true { return "Review changes" }
+        return mode == .initial ? "Start using Nell" : "Done"
+    }
+
     private var onboardingControls: some View {
         HStack(spacing: Theme.Spacing.sm) {
             if step > 0 {
-                Button("Back", action: goBack)
-                    .buttonStyle(.nellSecondary)
+                Button("Back") {
+                    message = nil
+                    if review != nil { review = nil } else { step -= 1 }
+                }
+                .buttonStyle(.nellSecondary)
             }
 
-            Button(step == finalStep ? "Start using Nell" : "Continue", action: continueOnboarding)
+            Button(actionTitle, action: continueOnboarding)
                 .buttonStyle(.nellPrimary)
-                .disabled((step == 1 && selectedGoals.isEmpty) ||
-                          ((step == 3 || step == finalStep) && !personalHealth.isValid))
+                .disabled((step == 3 || step == finalStep) && !draft.personalHealth.isValid &&
+                          draft.personalHealth != session?.draft.personalHealth)
         }
         .padding(NellLayout.screenPadding)
         .background(NellPalette.surface)
-        .overlay(alignment: .top) {
-            Divider()
-        }
+        .overlay(alignment: .top) { Divider() }
     }
 
-    private func goBack() {
-        step = max(step - 1, 0)
+    private func load() {
+        do {
+            let loaded = try synchronizer.load(mode)
+            session = loaded
+            draft = loaded.draft
+            review = nil
+            step = 0
+            needsReload = false
+            message = nil
+        } catch {
+            message = (error as? NellOnboardingError)?.errorDescription
+                ?? "Could not read your profile. No changes were made."
+        }
     }
 
     private func continueOnboarding() {
-        guard step < finalStep else {
-            do {
-                try HealthDataRepository(context: modelContext).savePersonalHealth(personalHealth)
-                personalHealthError = nil
-                saveProfile()
-                isComplete = true
-            } catch {
-                personalHealthError = "Could not save your profile. Check your details and try again."
-            }
+        guard let session else { return }
+        guard step == finalStep else {
+            step += 1
             return
         }
-        step += 1
-    }
-
-    private func loadStoredProfile() {
-        displayName = storedDisplayName
-        movementNotes = storedMovementNotes
-        if let profile = HealthDataRepository(context: modelContext).existingProfile() {
-            personalHealth = NellPersonalHealthDraft(profile: profile)
+        let changes = review ?? session.changes(to: draft)
+        if changes.requiresReview && review == nil {
+            review = changes
+            return
         }
-        if let context = NellTrainingContext(rawValue: storedTrainingContext) {
-            trainingContext = context
+        do {
+            try synchronizer.synchronize(changes, approved: review != nil)
+            if mode == .replay { dismiss() }
+        } catch let failure as NellOnboardingError {
+            needsReload = failure == .staleDraft
+            message = failure.errorDescription
+        } catch {
+            message = "Could not save your profile. Your draft is still here. Please try again."
         }
-        selectedGoals = Set(
-            storedGoals
-                .split(separator: ",")
-                .compactMap { NellOnboardingGoal(rawValue: String($0)) }
-        )
-    }
-
-    private func saveProfile() {
-        storedDisplayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        storedGoals = selectedGoals.map(\.rawValue).sorted().joined(separator: ",")
-        storedTrainingContext = trainingContext.rawValue
-        storedMovementNotes = movementNotes.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -178,14 +214,20 @@ private struct WelcomeOnboardingPage: View {
 
 private struct GoalsOnboardingPage: View {
     @Binding var selectedGoals: Set<NellOnboardingGoal>
+    let currentGoal: String?
 
     var body: some View {
         OnboardingPageContainer {
             VStack(alignment: .leading, spacing: NellLayout.sectionSpacing) {
                 OnboardingTitle(
                     title: "What would you like help with?",
-                    subtitle: "Choose one or more. These preferences guide organisation and Coach context; they are not medical targets."
+                    subtitle: "Choose what you want to focus on. You can also leave your goals unchanged."
                 )
+
+                if let currentGoal {
+                    Text("Current goal: \(currentGoal)")
+                        .font(Theme.FontToken.secondaryBody)
+                }
 
                 VStack(spacing: Theme.Spacing.sm) {
                     ForEach(NellOnboardingGoal.allCases) { goal in
@@ -244,7 +286,7 @@ private struct GoalsOnboardingPage: View {
 
 private struct TrainingOnboardingPage: View {
     @Binding var displayName: String
-    @Binding var trainingContext: NellTrainingContext
+    @Binding var trainingContext: NellTrainingContext?
 
     var body: some View {
         OnboardingPageContainer {
@@ -270,7 +312,7 @@ private struct TrainingOnboardingPage: View {
                 VStack(spacing: Theme.Spacing.sm) {
                     ForEach(NellTrainingContext.allCases) { context in
                         Button {
-                            trainingContext = context
+                            trainingContext = trainingContext == context ? nil : context
                         } label: {
                             HStack {
                                 Label(context.title, systemImage: context.symbol)
@@ -298,6 +340,7 @@ private struct TrainingOnboardingPage: View {
 
 private struct MovementOnboardingPage: View {
     @Binding var notes: String
+    let currentTitle: String?
 
     var body: some View {
         OnboardingPageContainer {
@@ -306,6 +349,12 @@ private struct MovementOnboardingPage: View {
                     title: "Movement considerations",
                     subtitle: "Optionally record limitations, previous injuries or movements you prefer to avoid. This is self-reported context, not a diagnosis."
                 )
+
+                if let currentTitle {
+                    Text("Editing \(currentTitle). Clear the note to archive it.")
+                } else {
+                    Text("This adds a new note. Your other movement considerations stay in Settings.")
+                }
 
                 NellCard {
                     TextField(
@@ -414,73 +463,7 @@ private struct IntegrationExplanationCard: View {
     }
 }
 
-private enum NellOnboardingGoal: String, CaseIterable, Identifiable, Hashable {
-    case everydayHealth
-    case strength
-    case fitness
-    case nutrition
-    case consistency
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .everydayHealth: return "Everyday health"
-        case .strength: return "Build strength"
-        case .fitness: return "Improve fitness"
-        case .nutrition: return "Understand nutrition"
-        case .consistency: return "Build consistency"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .everydayHealth: return "Bring daily logs and health summaries together."
-        case .strength: return "Plan and record resistance training."
-        case .fitness: return "Track movement and completed sessions."
-        case .nutrition: return "Log meals without depending on food photography."
-        case .consistency: return "Use calm reminders and factual progress."
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .everydayHealth: return "heart"
-        case .strength: return "dumbbell"
-        case .fitness: return "figure.run"
-        case .nutrition: return "fork.knife"
-        case .consistency: return "calendar.badge.checkmark"
-        }
-    }
-}
-
-private enum NellTrainingContext: String, CaseIterable, Identifiable {
-    case home
-    case gym
-    case outdoors
-    case mixed
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .home: return "Mostly at home"
-        case .gym: return "Mostly at a gym"
-        case .outdoors: return "Mostly outdoors"
-        case .mixed: return "A mix of settings"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .home: return "house"
-        case .gym: return "dumbbell"
-        case .outdoors: return "figure.outdoor.cycle"
-        case .mixed: return "square.grid.2x2"
-        }
-    }
-}
-
 #Preview {
-    NellOnboardingView(isComplete: .constant(false))
+    NellOnboardingView(mode: .initial)
+        .modelContainer(PersistenceController.preview.container)
 }
