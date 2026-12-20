@@ -9,7 +9,7 @@ struct ActiveWorkoutModeTests {
         ModelContext(PersistenceController(inMemory: true).container)
     }
 
-    private func makePlan(repo: HealthDataRepository) -> WorkoutPlan {
+    private func makePlan(repo: HealthDataRepository) throws -> WorkoutPlan {
         let plan = WorkoutPlan(
             title: "Home strength",
             goalText: "Controlled strength",
@@ -17,8 +17,8 @@ struct ActiveWorkoutModeTests {
             targetEffort: 6,
             locationNameSnapshot: "Home"
         )
-        repo.addWorkoutPlan(plan)
-        repo.addWorkoutStep(
+        try repo.addWorkoutPlan(plan)
+        try repo.addWorkoutStep(
             WorkoutStep(
                 order: 0,
                 type: .exercise,
@@ -31,7 +31,7 @@ struct ActiveWorkoutModeTests {
             ),
             to: plan
         )
-        repo.addWorkoutStep(
+        try repo.addWorkoutStep(
             WorkoutStep(
                 order: 1,
                 type: .cooldown,
@@ -46,7 +46,7 @@ struct ActiveWorkoutModeTests {
     @Test func startCreatesDurableOrderedSnapshot() throws {
         let context = makeContext()
         let repo = HealthDataRepository(context: context)
-        let plan = makePlan(repo: repo)
+        let plan = try makePlan(repo: repo)
 
         let session = try #require(try repo.startActiveWorkout(from: plan))
 
@@ -189,11 +189,11 @@ struct ActiveWorkoutModeTests {
         #expect(session.remainingRestSeconds(at: start.addingTimeInterval(310)) == 25)
     }
 
-    private func timedPlan(_ repo: HealthDataRepository) -> WorkoutPlan {
+    private func timedPlan(_ repo: HealthDataRepository) throws -> WorkoutPlan {
         let plan = WorkoutPlan(title: "Timed pair")
-        repo.addWorkoutPlan(plan)
+        try repo.addWorkoutPlan(plan)
         for index in 0..<2 {
-            repo.addWorkoutStep(WorkoutStep(order: index, type: .hold, title: "Hold \(index)", durationSeconds: 30), to: plan)
+            try repo.addWorkoutStep(WorkoutStep(order: index, type: .hold, title: "Hold \(index)", durationSeconds: 30), to: plan)
         }
         return plan
     }
@@ -294,7 +294,7 @@ struct ActiveWorkoutModeTests {
     @Test func startingAndResumingOtherExecutionsPausesPreviousClocks() throws {
         let repo = HealthDataRepository(context: makeContext())
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let plan = timedPlan(repo)
+        let plan = try timedPlan(repo)
         let first = try #require(try repo.startActiveWorkout(from: plan, at: now))
         try repo.startActiveStepTimer(first.orderedSteps[0], at: now)
         let second = try #require(try repo.startActiveWorkout(from: timedPlan(repo), at: now.addingTimeInterval(12)))
@@ -410,7 +410,7 @@ struct ActiveWorkoutModeTests {
         let context = makeContext()
         let repo = HealthDataRepository(context: context)
         let failing = HealthDataRepository(context: context) { _ in throw Failure.injected }
-        let plan = makePlan(repo: repo)
+        let plan = try makePlan(repo: repo)
         #expect(throws: Failure.self) { try failing.launchActiveWorkout(from: plan) }
         #expect(try ModelContext(context.container).fetchCount(FetchDescriptor<ActiveWorkoutSession>()) == 0)
         #expect(try ModelContext(context.container).fetchCount(FetchDescriptor<ActiveWorkoutStep>()) == 0)

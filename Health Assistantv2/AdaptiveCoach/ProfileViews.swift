@@ -4,52 +4,71 @@ import SwiftUI
 
 struct ProfileView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
-
-    private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
+    @State private var initial: NellProfileDraft?
+    @State private var readFailed = false
 
     var body: some View {
         Group {
-            if let profile = profiles.first {
-                ProfileForm(profile: profile)
+            if let initial {
+                ProfileForm(initial: initial)
+            } else if readFailed {
+                ContentUnavailableView {
+                    Label("Couldn’t load your profile", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("Try again before editing your saved details.")
+                } actions: {
+                    Button("Try again", action: load)
+                }
             } else {
-                ProgressView("Preparing your profile…")
-                    .task { _ = repo.currentProfile() }
+                ProgressView("Loading your profile…").onAppear(perform: load)
             }
         }
         .navigationTitle("Profile & coaching")
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private func load() {
+        do {
+            let reader = ModelContext(modelContext.container)
+            let profile = try HealthDataRepository(context: reader).existingProfileChecked()
+            initial = NellProfileDraft(profile)
+        } catch {
+            readFailed = true
+        }
+    }
 }
 
 private struct ProfileForm: View {
     @Environment(\.modelContext) private var modelContext
-    @Bindable var profile: HealthProfile
-    @State private var savedMessage: String?
+    @State private var edit: NellEdit<NellProfileDraft>
 
-    private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
+    init(initial: NellProfileDraft) {
+        _edit = State(initialValue: NellEdit(initial))
+    }
 
     var body: some View {
         Form {
             Section {
-                Picker("Units", selection: $profile.unitSystemRaw) {
+                Picker("Units", selection: $edit.draft.unitSystemRaw) {
                     ForEach(CoachUnitSystem.allCases) { unit in
                         Text(unit.displayName).tag(unit.rawValue)
                     }
                 }
 
-                Picker("Primary goal", selection: $profile.primaryGoalRaw) {
+                Picker("Primary goal", selection: $edit.draft.primaryGoalRaw) {
                     ForEach(CoachGoal.allCases) { goal in
                         Text(goal.displayName).tag(goal.rawValue)
                     }
                 }
 
-                if profile.primaryGoal == .custom || profile.primaryGoal == .returnToSport {
-                    TextField("Goal details", text: goalDetailBinding, axis: .vertical)
+                if !edit.original.goalDetail.isEmpty || !edit.draft.goalDetail.isEmpty
+                    || edit.draft.primaryGoalRaw == CoachGoal.custom.rawValue
+                    || edit.draft.primaryGoalRaw == CoachGoal.returnToSport.rawValue {
+                    TextField("Goal details", text: $edit.draft.goalDetail, axis: .vertical)
                         .lineLimit(2...4)
                 }
 
-                Picker("Experience", selection: $profile.experienceLevelRaw) {
+                Picker("Experience", selection: $edit.draft.experienceLevelRaw) {
                     ForEach(CoachExperienceLevel.allCases) { level in
                         Text(level.displayName).tag(level.rawValue)
                     }
@@ -61,36 +80,30 @@ private struct ProfileForm: View {
             }
 
             Section("Availability") {
-                Stepper(
-                    "Training days per week: \(profile.weeklyTrainingDays ?? 3)",
-                    value: weeklyDaysBinding,
-                    in: 1...7
-                )
-                Stepper(
-                    "Preferred session: \(profile.preferredSessionMinutes ?? 45) min",
-                    value: sessionMinutesBinding,
-                    in: 10...180,
-                    step: 5
-                )
+                NellOptionalStepper(title: "Training days per week", value: $edit.draft.weeklyTrainingDays,
+                                    range: 1...7)
+                NellOptionalStepper(title: "Preferred session", value: $edit.draft.preferredSessionMinutes,
+                                    range: 10...180, step: 5, unit: " min")
             }
 
             Section("Preferences") {
                 TextField(
                     "Preferred activities, separated by commas",
-                    text: activitiesBinding,
+                    text: $edit.draft.preferredActivitiesText,
                     axis: .vertical
                 )
                 .lineLimit(2...4)
 
                 TextField(
                     "General preferences",
-                    text: preferencesBinding,
+                    text: $edit.draft.generalPreferences,
                     axis: .vertical
                 )
                 .lineLimit(2...5)
 
-                TextField("Private notes", text: notesBinding, axis: .vertical)
+                TextField("Private notes", text: $edit.draft.notes, axis: .vertical)
                     .lineLimit(2...5)
+                    .accessibilityIdentifier("profile.coaching.notes")
             }
 
             Section("Your information") {
@@ -112,61 +125,10 @@ private struct ProfileForm: View {
                     Label("Workout locations & equipment", systemImage: "mappin.and.ellipse")
                 }
             }
-
-            if let savedMessage {
-                Section {
-                    Label(savedMessage, systemImage: "checkmark.circle")
-                        .foregroundStyle(Theme.moss)
-                }
-            }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Save") {
-                    repo.profileDidChange(profile)
-                    savedMessage = "Profile saved on this device."
-                }
-            }
+        .editorActions(edit) {
+            try HealthDataRepository(context: modelContext).saveProfile(edit)
         }
-    }
-
-    private var weeklyDaysBinding: Binding<Int> {
-        Binding(
-            get: { profile.weeklyTrainingDays ?? 3 },
-            set: { profile.weeklyTrainingDays = $0 }
-        )
-    }
-
-    private var sessionMinutesBinding: Binding<Int> {
-        Binding(
-            get: { profile.preferredSessionMinutes ?? 45 },
-            set: { profile.preferredSessionMinutes = $0 }
-        )
-    }
-
-    private var goalDetailBinding: Binding<String> {
-        optionalStringBinding(\.goalDetail)
-    }
-
-    private var activitiesBinding: Binding<String> {
-        optionalStringBinding(\.preferredActivitiesText)
-    }
-
-    private var preferencesBinding: Binding<String> {
-        optionalStringBinding(\.generalPreferences)
-    }
-
-    private var notesBinding: Binding<String> {
-        optionalStringBinding(\.notes)
-    }
-
-    private func optionalStringBinding(
-        _ keyPath: ReferenceWritableKeyPath<HealthProfile, String?>
-    ) -> Binding<String> {
-        Binding(
-            get: { profile[keyPath: keyPath] ?? "" },
-            set: { profile[keyPath: keyPath] = $0.nilIfBlank }
-        )
     }
 }
 

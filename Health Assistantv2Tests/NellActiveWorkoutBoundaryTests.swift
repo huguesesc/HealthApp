@@ -10,8 +10,8 @@ struct NellActiveWorkoutBoundaryTests {
         let repository = HealthDataRepository(context: controller.container.mainContext)
 
         let plan = WorkoutPlan(title: "Boundary test")
-        repository.addWorkoutPlan(plan)
-        repository.addWorkoutStep(
+        try repository.addWorkoutPlan(plan)
+        try repository.addWorkoutStep(
             WorkoutStep(
                 order: 0,
                 type: .mobility,
@@ -55,9 +55,9 @@ struct NellActiveWorkoutBoundaryTests {
 
     private func start(_ repo: HealthDataRepository, at date: Date) throws -> ActiveWorkoutSession {
         let plan = WorkoutPlan(title: "Strength")
-        repo.addWorkoutPlan(plan)
-        repo.addWorkoutStep(WorkoutStep(order: 0, type: .exercise, title: "Row", sets: 3, reps: 8), to: plan)
-        repo.addWorkoutStep(WorkoutStep(order: 1, type: .hold, title: "Hold", durationSeconds: 30), to: plan)
+        try repo.addWorkoutPlan(plan)
+        try repo.addWorkoutStep(WorkoutStep(order: 0, type: .exercise, title: "Row", sets: 3, reps: 8), to: plan)
+        try repo.addWorkoutStep(WorkoutStep(order: 1, type: .hold, title: "Hold", durationSeconds: 30), to: plan)
         return try #require(try repo.startActiveWorkout(from: plan, at: date))
     }
 

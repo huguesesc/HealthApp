@@ -64,12 +64,13 @@ extension HealthDataRepository {
     /// Fetches the existing profile or creates the one local profile used by the app.
     /// Read-only assistant tools deliberately use `existingProfile()` instead.
     @discardableResult
-    func currentProfile() -> HealthProfile {
-        if let existing = existingProfile() { return existing }
-        let profile = HealthProfile()
-        context.insert(profile)
-        persistCoachChanges()
-        return profile
+    func currentProfile() throws -> HealthProfile {
+        if let existing = try existingProfileChecked() { return existing }
+        return try checkedWrite {
+            let profile = HealthProfile()
+            context.insert(profile)
+            return profile
+        }
     }
 
     func existingProfile() -> HealthProfile? {
@@ -85,9 +86,40 @@ extension HealthDataRepository {
         ).first
     }
 
-    func profileDidChange(_ profile: HealthProfile) {
-        profile.updatedAt = .now
-        persistCoachChanges()
+    func saveProfile(_ edit: NellEdit<NellProfileDraft>) throws {
+        guard edit.isDirty else { return }
+        let draft = edit.draft
+        try draft.validate()
+        try checkedWrite {
+            let existing = try editorRecord(edit, fetch: {
+                try HealthDataRepository(context: $0).existingProfileChecked()
+            }, snapshot: { NellProfileDraft($0) })
+            let profile = existing ?? HealthProfile()
+            if existing == nil { context.insert(profile) }
+            let original = edit.original
+            if draft.unitSystemRaw != original.unitSystemRaw { profile.unitSystemRaw = draft.unitSystemRaw }
+            if draft.primaryGoalRaw != original.primaryGoalRaw { profile.primaryGoalRaw = draft.primaryGoalRaw }
+            if draft.goalDetail != original.goalDetail {
+                profile.goalDetail = draft.goalDetail.editorText(replacing: profile.goalDetail)
+            }
+            if draft.experienceLevelRaw != original.experienceLevelRaw {
+                profile.experienceLevelRaw = draft.experienceLevelRaw
+            }
+            if draft.preferredActivitiesText != original.preferredActivitiesText {
+                profile.preferredActivitiesText = draft.preferredActivitiesText.editorText(replacing: profile.preferredActivitiesText)
+            }
+            if draft.weeklyTrainingDays != original.weeklyTrainingDays {
+                profile.weeklyTrainingDays = draft.weeklyTrainingDays
+            }
+            if draft.preferredSessionMinutes != original.preferredSessionMinutes {
+                profile.preferredSessionMinutes = draft.preferredSessionMinutes
+            }
+            if draft.generalPreferences != original.generalPreferences {
+                profile.generalPreferences = draft.generalPreferences.editorText(replacing: profile.generalPreferences)
+            }
+            if draft.notes != original.notes { profile.notes = draft.notes.editorText(replacing: profile.notes) }
+            profile.updatedAt = .now
+        }
     }
 
     // MARK: User-reported considerations
@@ -158,27 +190,50 @@ extension HealthDataRepository {
 
     // MARK: Workout locations and equipment
 
-    func addLocation(_ location: WorkoutLocation) {
-        location.updatedAt = .now
-        context.insert(location)
-        persistCoachChanges()
-    }
+    func saveLocation(_ edit: NellEdit<NellLocationDraft>) throws {
+        guard edit.isDirty else { return }
+        let draft = edit.draft
+        try draft.validate()
+        let changes = try draft.equipment
+            .filter { !edit.original.equipment.contains($0) }
+            .map { ($0, try $0.weights()) }
+        try checkedWrite {
+            let existing = try editorRecord(edit, fetch: { context -> WorkoutLocation? in
+                guard let id = edit.original.id else { return nil }
+                return try context.fetch(FetchDescriptor<WorkoutLocation>()).first { $0.id == id }
+            }, snapshot: { NellLocationDraft($0) })
+            let location = existing ?? WorkoutLocation(name: draft.name.trimmed)
+            if existing == nil { context.insert(location) }
+            if draft.name != edit.original.name { location.name = draft.name.trimmed }
+            location.categoryRaw = draft.categoryRaw
+            location.notes = draft.notes.editorText(replacing: location.notes)
+            location.spaceLimitations = draft.spaceLimitations.editorText(replacing: location.spaceLimitations)
+            location.isActive = draft.isActive
+            location.updatedAt = .now
 
-    func locationDidChange(_ location: WorkoutLocation) {
-        location.updatedAt = .now
-        persistCoachChanges()
-    }
-
-    func archiveLocation(_ location: WorkoutLocation) {
-        location.isActive = false
-        location.updatedAt = .now
-        persistCoachChanges()
-    }
-
-    func restoreLocation(_ location: WorkoutLocation) {
-        location.isActive = true
-        location.updatedAt = .now
-        persistCoachChanges()
+            let previous = location.equipment
+            let retained = Set(draft.equipment.map(\.id))
+            for item in previous where !retained.contains(item.id) {
+                context.delete(item)
+            }
+            for (row, weights) in changes {
+                let current = previous.first { $0.id == row.id }
+                let item = current ?? EquipmentItem(id: row.id, name: row.name.trimmed)
+                if current == nil {
+                    context.insert(item)
+                    item.location = location
+                }
+                if item.name != row.name { item.name = row.name.trimmed }
+                item.categoryRaw = row.categoryRaw
+                item.quantity = row.quantity
+                item.minWeightKilograms = weights.minimum
+                item.maxWeightKilograms = weights.maximum
+                item.resistanceDescription = row.resistance.editorText(replacing: item.resistanceDescription)
+                item.isAvailable = row.isAvailable
+                item.notes = row.notes.editorText(replacing: item.notes)
+                item.updatedAt = .now
+            }
+        }
     }
 
     func activeLocations() -> [WorkoutLocation] {
@@ -191,27 +246,6 @@ extension HealthDataRepository {
                 sortBy: [SortDescriptor(\WorkoutLocation.updatedAt, order: .reverse)]
             )
         )
-    }
-
-    func addEquipment(_ item: EquipmentItem, to location: WorkoutLocation) {
-        item.location = location
-        item.updatedAt = .now
-        context.insert(item)
-        location.updatedAt = .now
-        persistCoachChanges()
-    }
-
-    func equipmentDidChange(_ item: EquipmentItem) {
-        item.updatedAt = .now
-        item.location?.updatedAt = .now
-        persistCoachChanges()
-    }
-
-    func removeEquipment(_ item: EquipmentItem) {
-        let location = item.location
-        context.delete(item)
-        location?.updatedAt = .now
-        persistCoachChanges()
     }
 
     // MARK: Compact AI context
@@ -307,9 +341,5 @@ extension HealthDataRepository {
 
     private func fetchCoachModels<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) -> [T] {
         (try? context.fetch(descriptor)) ?? []
-    }
-
-    private func persistCoachChanges() {
-        try? context.save()
     }
 }

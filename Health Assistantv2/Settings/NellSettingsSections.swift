@@ -38,12 +38,13 @@ enum NellAppearancePreference: String, CaseIterable, Identifiable {
 /// edited through a second AppStorage-backed profile path.
 struct NellProfilePreferencesView: View {
     @AppStorage("nell.profile.displayName") private var displayName = ""
+    @State private var nameEdit = NellEdit("")
     @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
 
     var body: some View {
         Form {
             Section {
-                TextField("Preferred name", text: $displayName)
+                TextField("Preferred name", text: $nameEdit.draft)
                     .textInputAutocapitalization(.words)
             } header: {
                 Text("Personalisation")
@@ -92,7 +93,7 @@ struct NellProfilePreferencesView: View {
                             .foregroundStyle(NellPalette.textSecondary)
                     }
                 } else {
-                    Text("The profile will be created when onboarding finishes or when you open the coaching profile.")
+                    Text("The profile will be created when onboarding finishes or when you save the coaching profile.")
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
                 }
@@ -105,6 +106,15 @@ struct NellProfilePreferencesView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.GradientToken.grouped)
         .navigationTitle("Personalisation")
+        .onAppear {
+            if !nameEdit.isDirty { nameEdit = NellEdit(displayName) }
+        }
+        .editorActions(nameEdit) {
+            guard displayName == nameEdit.original else {
+                throw NellDraftError("Your preferred name changed. Reopen this screen to review it.")
+            }
+            displayName = nameEdit.draft.trimmed
+        }
     }
 }
 

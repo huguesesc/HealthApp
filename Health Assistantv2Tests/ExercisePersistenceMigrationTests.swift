@@ -155,8 +155,8 @@ final class ExercisePersistenceMigrationTests: XCTestCase {
         let controller = PersistenceController(inMemory: true)
         let repository = HealthDataRepository(context: controller.container.mainContext)
         let plan = WorkoutPlan(title: "Canonical plan")
-        repository.addWorkoutPlan(plan)
-        repository.addWorkoutStep(
+        try repository.addWorkoutPlan(plan)
+        try repository.addWorkoutStep(
             WorkoutStep(
                 order: 0,
                 type: .exercise,

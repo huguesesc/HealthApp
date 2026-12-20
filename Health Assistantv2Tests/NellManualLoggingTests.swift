@@ -85,8 +85,8 @@ struct NellManualLoggingTests {
 
     @Test func distinctOpenEditorsProtectTheirOwnInput() {
         let drafts = NellOpenDrafts()
-        let meal = UUID()
-        let sleep = UUID()
+        let meal = NSObject()
+        let sleep = NSObject()
         drafts.update(meal, dirty: true)
         drafts.update(sleep, dirty: true)
         drafts.update(meal, dirty: false)
@@ -269,9 +269,9 @@ struct NellManualLoggingTests {
         let context = controller.container.mainContext
         let repo = HealthDataRepository(context: context)
         let plan = WorkoutPlan(title: "Synthetic")
-        repo.addWorkoutPlan(plan)
+        try repo.addWorkoutPlan(plan)
         for index in 0..<2 {
-            repo.addWorkoutStep(WorkoutStep(order: index, type: .exercise, title: "Row", sets: 2, reps: 8), to: plan)
+            try repo.addWorkoutStep(WorkoutStep(order: index, type: .exercise, title: "Row", sets: 2, reps: 8), to: plan)
         }
         let session = try #require(try repo.startActiveWorkout(from: plan))
         let step = try #require(session.currentStep)
@@ -301,8 +301,8 @@ struct NellManualLoggingTests {
         let context = controller.container.mainContext
         let repo = HealthDataRepository(context: context)
         let plan = WorkoutPlan(title: "Synthetic", targetEffort: 7)
-        repo.addWorkoutPlan(plan)
-        repo.addWorkoutStep(WorkoutStep(order: 0, type: .exercise, title: "Row", sets: 2, reps: 8), to: plan)
+        try repo.addWorkoutPlan(plan)
+        try repo.addWorkoutStep(WorkoutStep(order: 0, type: .exercise, title: "Row", sets: 2, reps: 8), to: plan)
         let session = try #require(try repo.startActiveWorkout(from: plan))
         let step = try #require(session.currentStep)
         #expect(ActiveWorkoutFinishDraft(session: session).effort == nil)

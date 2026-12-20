@@ -206,35 +206,32 @@ final class NellCycleDay {
 }
 
 extension HealthDataRepository {
-    /// Confirmed profile edits are committed together. Restore only the fields
-    /// touched by this action if persistence fails; do not discard other edits.
-    func savePersonalHealth(_ draft: NellPersonalHealthDraft) throws {
+    /// Apply only the reviewed fields and invalidate shared context after commit.
+    func savePersonalHealth(_ draft: NellPersonalHealthDraft, original: NellPersonalHealthDraft? = nil) throws {
         guard draft.isValid else { throw NellPersonalHealthError.invalidBirthYear }
-        let existing = try existingProfileChecked()
-        let profile = existing ?? HealthProfile()
-        let old = (profile.sexForHealthRaw, profile.birthYear, profile.sharePersonalHealthContext,
-                   profile.cycleTrackingEnabled, profile.updatedAt, profile.birthDateKey)
-        if existing == nil { context.insert(profile) }
-        draft.applyChanges(to: profile)
-        profile.updatedAt = .now
-        do {
-            try context.save()
-            if old.2 == true && (!draft.shareWithCoach || old.0 != profile.sexForHealthRaw || old.1 != profile.birthYear || old.5 != profile.birthDateKey) {
-                NellAIConnection.invalidateContext()
-            }
-        } catch {
-            if existing == nil {
-                context.delete(profile)
+        let invalidate = try checkedWrite {
+            let existing: HealthProfile?
+            if let original {
+                existing = try editorRecord(NellEdit(original), fetch: {
+                    try HealthDataRepository(context: $0).existingProfileChecked()
+                }, snapshot: { profile in
+                    profile.map { NellPersonalHealthDraft(profile: $0) } ?? NellPersonalHealthDraft()
+                })
             } else {
-                profile.sexForHealthRaw = old.0
-                profile.birthYear = old.1
-                profile.sharePersonalHealthContext = old.2
-                profile.cycleTrackingEnabled = old.3
-                profile.updatedAt = old.4
-                profile.birthDateKey = old.5
+                existing = try existingProfileChecked()
             }
-            throw error
+            let profile = existing ?? HealthProfile()
+            let shared = profile.sharePersonalHealthContext == true
+            let sex = profile.sexForHealthRaw
+            let year = profile.birthYear
+            let birthday = profile.birthDateKey
+            if existing == nil { context.insert(profile) }
+            draft.applyChanges(from: original, to: profile)
+            profile.updatedAt = .now
+            return shared && (!draft.shareWithCoach || sex != profile.sexForHealthRaw ||
+                year != profile.birthYear || birthday != profile.birthDateKey)
         }
+        if invalidate { NellAIConnection.invalidateContext() }
     }
 
     func cycleDays() throws -> [NellCycleDay] {

@@ -8,7 +8,7 @@ struct NellPersonalHealthTests {
     @Test func existingProfileDefaultsRemainPrivateAndUnspecified() throws {
         let controller = PersistenceController(inMemory: true)
         let repo = HealthDataRepository(context: controller.container.mainContext)
-        let profile = repo.currentProfile()
+        let profile = try repo.currentProfile()
         #expect(profile.sexForHealth == .unspecified)
         #expect(!profile.isCycleTrackingEnabled)
         #expect(repo.healthProfileSnapshot()?.sexForHealthContext == nil)

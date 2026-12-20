@@ -1,6 +1,7 @@
 import Accessibility
 import Observation
 import SwiftUI
+import UIKit
 
 /// One gate per editable draft. A queued second tap sees the committed state
 /// even before SwiftUI redraws. A failure unlocks the very same draft.
@@ -69,10 +70,13 @@ struct NellRatingPicker: View {
 // draft separately, including sheets presented over another editor.
 @MainActor
 final class NellOpenDrafts {
-    private var ids = Set<UUID>()
-    var hasChanges: Bool { !ids.isEmpty }
-    func update(_ id: UUID, dirty: Bool) {
-        if dirty { ids.insert(id) } else { ids.remove(id) }
+    // A push hides the previous view without destroying its State. Keep its
+    // draft protected until it is saved, discarded or the stack is released.
+    private let tokens = NSHashTable<NSObject>.weakObjects()
+    var hasChanges: Bool { !tokens.allObjects.isEmpty }
+
+    func update(_ token: NSObject, dirty: Bool) {
+        if dirty { tokens.add(token) } else { tokens.remove(token) }
     }
 }
 
@@ -87,18 +91,27 @@ extension EnvironmentValues {
     }
 }
 
+@MainActor
 private struct NellDraftProtection: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.nellOpenDrafts) private var drafts
-    @State private var id = UUID()
+    @State private var token = NSObject()
     @State private var confirming = false
     let dirty: Bool
     let closeTitle: String?
     let message: String?
+    let editor: Bool
 
     func body(content: Content) -> some View {
         content
             .interactiveDismissDisabled(dirty)
+            .background {
+                if editor && dirty {
+                    NellDismissAttempt { confirming = true }
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                }
+            }
             .navigationBarBackButtonHidden(dirty)
             .toolbar {
                 if dirty || closeTitle != nil {
@@ -109,8 +122,14 @@ private struct NellDraftProtection: ViewModifier {
                     }
                 }
             }
+            .accessibilityAction(.escape) {
+                if dirty { confirming = true } else { dismiss() }
+            }
             .confirmationDialog("Discard unsaved changes?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Discard changes", role: .destructive) { dismiss() }
+                Button("Discard changes", role: .destructive) {
+                    drafts?.update(token, dirty: false)
+                    dismiss()
+                }
                 Button("Keep editing", role: .cancel) {}
             }
             .safeAreaInset(edge: .bottom) {
@@ -128,14 +147,73 @@ private struct NellDraftProtection: ViewModifier {
             .onChange(of: message) { _, value in
                 if let value { AccessibilityNotification.Announcement(value).post() }
             }
-            .onAppear { drafts?.update(id, dirty: dirty) }
-            .onChange(of: dirty) { _, value in drafts?.update(id, dirty: value) }
-            .onDisappear { drafts?.update(id, dirty: false) }
+            .onAppear { drafts?.update(token, dirty: dirty) }
+            .onChange(of: dirty) { _, value in drafts?.update(token, dirty: value) }
+            .onDisappear { if !editor { drafts?.update(token, dirty: false) } }
     }
 }
 
 extension View {
-    @MainActor func protectDraft(_ dirty: Bool, closeTitle: String? = nil, message: String? = nil) -> some View {
-        modifier(NellDraftProtection(dirty: dirty, closeTitle: closeTitle, message: message))
+    @MainActor func protectDraft(_ dirty: Bool, closeTitle: String? = nil, message: String? = nil,
+                                 editor: Bool = false) -> some View {
+        modifier(NellDraftProtection(dirty: dirty, closeTitle: closeTitle, message: message, editor: editor))
+    }
+}
+
+/// SwiftUI blocks an interactive dismissal but has no attempt callback on iOS 17.
+/// Listen only while a dirty editor is visible inside a presented sheet.
+private struct NellDismissAttempt: UIViewControllerRepresentable {
+    let attempted: @MainActor () -> Void
+
+    func makeUIViewController(context: Context) -> Observer { Observer() }
+
+    func updateUIViewController(_ controller: Observer, context: Context) {
+        controller.attempted = attempted
+        controller.installIfPresented()
+    }
+
+    static func dismantleUIViewController(_ controller: Observer, coordinator: ()) {
+        controller.restore()
+    }
+
+    final class Observer: UIViewController, UIAdaptivePresentationControllerDelegate {
+        var attempted: (@MainActor () -> Void)?
+        private weak var sheet: UIPresentationController?
+        private weak var previous: (any UIAdaptivePresentationControllerDelegate)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            installIfPresented()
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            restore()
+        }
+
+        func installIfPresented() {
+            guard viewIfLoaded?.window != nil else { return }
+            var host: UIViewController = self
+            while let parent = host.parent { host = parent }
+            guard host.presentingViewController != nil, let presentation = host.presentationController,
+                  presentation.delegate !== self else { return }
+            sheet = presentation
+            previous = presentation.delegate
+            presentation.delegate = self
+        }
+
+        func restore() {
+            if let sheet, sheet.delegate === self { sheet.delegate = previous }
+            sheet = nil
+            previous = nil
+        }
+
+        func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
+            false
+        }
+
+        func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+            attempted?()
+        }
     }
 }

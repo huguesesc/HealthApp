@@ -89,8 +89,9 @@ struct NellProfileSynchronizationTests {
         try sync.migrateIfNeeded()
 
         let profile = try #require(repository.existingProfile())
-        profile.primaryGoalRaw = CoachGoal.returnToSport.rawValue
-        repository.profileDidChange(profile)
+        var edit = NellEdit(NellProfileDraft(profile))
+        edit.draft.primaryGoalRaw = CoachGoal.returnToSport.rawValue
+        try repository.saveProfile(edit)
 
         // The former force path replaced returnToSport with improveEndurance.
         defaults.set("fitness", forKey: "nell.profile.goals")

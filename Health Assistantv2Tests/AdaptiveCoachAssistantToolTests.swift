@@ -34,7 +34,7 @@ struct AdaptiveCoachAssistantToolTests {
         let controller = PersistenceController(inMemory: true)
         let context = controller.container.mainContext
         let repository = HealthDataRepository(context: context)
-        repository.addLocation(WorkoutLocation(name: "Home", category: .home))
+        try repository.addLocation(WorkoutLocation(name: "Home", category: .home))
         let engine = ChatEngine(
             modelContext: context,
             exerciseCatalogRepository: CandidateCatalogStub(

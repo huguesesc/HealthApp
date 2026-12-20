@@ -8,11 +8,12 @@ struct AdaptiveCoachFoundationTests {
         let controller = PersistenceController(inMemory: true)
         let repo = HealthDataRepository(context: controller.container.mainContext)
 
-        let first = repo.currentProfile()
-        first.primaryGoalRaw = CoachGoal.buildStrength.rawValue
-        repo.profileDidChange(first)
+        let first = try repo.currentProfile()
+        var edit = NellEdit(NellProfileDraft(first))
+        edit.draft.primaryGoalRaw = CoachGoal.buildStrength.rawValue
+        try repo.saveProfile(edit)
 
-        let second = repo.currentProfile()
+        let second = try repo.currentProfile()
 
         #expect(first.id == second.id)
         #expect(second.primaryGoal == .buildStrength)
@@ -22,11 +23,12 @@ struct AdaptiveCoachFoundationTests {
         let controller = PersistenceController(inMemory: true)
         let repo = HealthDataRepository(context: controller.container.mainContext)
 
-        let profile = repo.currentProfile()
-        profile.primaryGoalRaw = CoachGoal.returnToSport.rawValue
-        profile.experienceLevelRaw = CoachExperienceLevel.intermediate.rawValue
-        profile.preferredActivitiesText = "Tennis, Cycling"
-        repo.profileDidChange(profile)
+        let profile = try repo.currentProfile()
+        var edit = NellEdit(NellProfileDraft(profile))
+        edit.draft.primaryGoalRaw = CoachGoal.returnToSport.rawValue
+        edit.draft.experienceLevelRaw = CoachExperienceLevel.intermediate.rawValue
+        edit.draft.preferredActivitiesText = "Tennis, Cycling"
+        try repo.saveProfile(edit)
 
         let active = HealthConsideration(
             title: "Left knee",
@@ -65,12 +67,12 @@ struct AdaptiveCoachFoundationTests {
             category: .home,
             spaceLimitations: "Limited floor space"
         )
-        repo.addLocation(home)
-        repo.addEquipment(
+        try repo.addLocation(home)
+        try repo.addEquipment(
             EquipmentItem(name: "Foam balance pad", category: .foamBalancePad),
             to: home
         )
-        repo.addEquipment(
+        try repo.addEquipment(
             EquipmentItem(
                 name: "Heavy resistance band",
                 category: .longResistanceBands,
@@ -96,9 +98,11 @@ struct AdaptiveCoachFoundationTests {
 
         let home = WorkoutLocation(name: "Home", category: .home)
         let formerGym = WorkoutLocation(name: "Former gym", category: .gym)
-        repo.addLocation(home)
-        repo.addLocation(formerGym)
-        repo.archiveLocation(formerGym)
+        try repo.addLocation(home)
+        try repo.addLocation(formerGym)
+        var edit = NellEdit(NellLocationDraft(formerGym))
+        edit.draft.isActive = false
+        try repo.saveLocation(edit)
 
         let snapshots = repo.workoutLocationSnapshots()
 

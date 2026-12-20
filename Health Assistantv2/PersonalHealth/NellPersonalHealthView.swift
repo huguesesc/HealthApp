@@ -134,6 +134,7 @@ struct NellPersonalHealthSettingsView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var saved = false
+    @State private var generation = NellLocalDataGeneration.current
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
@@ -166,10 +167,11 @@ struct NellPersonalHealthSettingsView: View {
         .navigationTitle("Personal health")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
+        .protectDraft(loaded && draft != original, editor: true)
         .onAppear(perform: load)
         .onChange(of: draft) {
             guard loaded else { return }
-            saved = false
+            if draft != original { saved = false }
             error = nil
         }
     }
@@ -190,10 +192,18 @@ struct NellPersonalHealthSettingsView: View {
 
     private func save() {
         do {
-            try repo.savePersonalHealth(draft)
+            guard generation == NellLocalDataGeneration.current else {
+                throw NellDraftError("Local data changed. Reopen this form before saving.")
+            }
+            try repo.savePersonalHealth(draft, original: original)
+            draft.birthYearText = draft.validatedBirthYear.map(String.init) ?? ""
+            draft.birthdayText = draft.validatedBirthday ?? ""
             original = draft
             saved = true
             error = nil
+        } catch let problem as NellDraftError {
+            error = problem.message
+            saved = false
         } catch {
             self.error = "Could not save your personal details. Your draft is still here."
             saved = false

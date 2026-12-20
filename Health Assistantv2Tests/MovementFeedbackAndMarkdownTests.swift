@@ -15,10 +15,10 @@ struct MovementFeedbackAndMarkdownTests {
     ) throws -> (HealthDataRepository, ActiveWorkoutSession) {
         let repo = HealthDataRepository(context: context)
         let plan = WorkoutPlan(title: "Control session")
-        repo.addWorkoutPlan(plan)
+        try repo.addWorkoutPlan(plan)
 
         for index in 0..<stepCount {
-            repo.addWorkoutStep(
+            try repo.addWorkoutStep(
                 WorkoutStep(
                     order: index,
                     type: .exercise,

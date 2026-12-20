@@ -32,30 +32,91 @@ struct WorkoutPlanSnapshot: Codable, Equatable {
 extension HealthDataRepository {
     // MARK: Plans
 
-    func addWorkoutPlan(_ plan: WorkoutPlan) {
-        plan.updatedAt = .now
-        context.insert(plan)
-        normalizeStepOrder(in: plan)
-        persistWorkoutPlanChanges()
+    func planLocation(_ location: WorkoutLocation) -> NellPlanLocation {
+        NellPlanLocation(id: location.id, name: location.name, categoryRaw: location.categoryRaw,
+                         equipment: availableEquipmentNames(in: location).joined(separator: ", "))
     }
 
-    func workoutPlanDidChange(_ plan: WorkoutPlan) {
-        plan.title = plan.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        plan.updatedAt = .now
-        normalizeStepOrder(in: plan)
-        persistWorkoutPlanChanges()
+    func savePlan(_ edit: NellEdit<NellPlanDraft>) throws {
+        guard edit.isDirty else { return }
+        let draft = edit.draft
+        try draft.validate()
+        var changes: [UUID: NellPlanStepDraft.Targets] = [:]
+        for row in draft.steps {
+            let prior = edit.original.steps.first { $0.id == row.id }
+            if prior != row { changes[row.id] = try row.targets(comparedTo: prior) }
+        }
+        try checkedWrite {
+            let existing = try editorRecord(edit, fetch: { context -> WorkoutPlan? in
+                guard let id = edit.original.id else { return nil }
+                return try context.fetch(FetchDescriptor<WorkoutPlan>()).first { $0.id == id }
+            }, snapshot: { NellPlanDraft($0) })
+
+            // Never refresh an old snapshot just because its source was renamed
+            // or archived. A newly selected snapshot must still match the preview.
+            if draft.location != edit.original.location, draft.location != NellPlanLocation() {
+                let reader = ModelContext(context.container)
+                guard let selected = try reader.fetch(FetchDescriptor<WorkoutLocation>()).first(where: {
+                    $0.id == draft.location.id && $0.isActive
+                }), planLocation(selected) == draft.location else {
+                    throw NellDraftError("This location changed. Choose a location again before saving.")
+                }
+            }
+
+            let plan = existing ?? WorkoutPlan(title: draft.title.trimmed)
+            if existing == nil { context.insert(plan) }
+            if draft.title != edit.original.title { plan.title = draft.title.trimmed }
+            plan.goalText = draft.goal.editorText(replacing: plan.goalText)
+            plan.notes = draft.notes.editorText(replacing: plan.notes)
+            plan.estimatedDurationMinutes = draft.estimatedDurationMinutes
+            plan.targetEffort = draft.targetEffort
+            plan.locationIDSnapshot = draft.location.id
+            plan.locationNameSnapshot = draft.location.name
+            plan.locationCategoryRawSnapshot = draft.location.categoryRaw
+            plan.equipmentSummarySnapshot = draft.location.equipment
+            plan.isArchived = draft.isArchived
+            plan.updatedAt = .now
+
+            if draft.steps != edit.original.steps {
+                stageSteps(draft.steps, changes: changes, in: plan)
+            }
+        }
     }
 
-    func archiveWorkoutPlan(_ plan: WorkoutPlan) {
-        plan.isArchived = true
-        plan.updatedAt = .now
-        persistWorkoutPlanChanges()
-    }
-
-    func restoreWorkoutPlan(_ plan: WorkoutPlan) {
-        plan.isArchived = false
-        plan.updatedAt = .now
-        persistWorkoutPlanChanges()
+    private func stageSteps(_ rows: [NellPlanStepDraft], changes: [UUID: NellPlanStepDraft.Targets],
+                            in plan: WorkoutPlan) {
+        let previous = plan.steps
+        let retained = Set(rows.map(\.id))
+        for step in previous where !retained.contains(step.id) {
+            context.delete(step)
+        }
+        for (index, row) in rows.enumerated() {
+            let current = previous.first { $0.id == row.id }
+            let step = current ?? WorkoutStep(id: row.id, order: index, type: row.type,
+                                             exerciseIDSnapshot: row.exerciseIDSnapshot, title: row.title.trimmed)
+            if current == nil {
+                context.insert(step)
+                step.plan = plan
+            }
+            if step.order != index {
+                step.order = index
+                step.updatedAt = .now
+            }
+            guard let targets = changes[row.id] else { continue }
+            step.typeRaw = row.typeRaw
+            if row.title != step.title { step.title = row.title.trimmed }
+            step.instruction = row.instruction.editorText(replacing: step.instruction)
+            step.sets = row.sets
+            step.reps = row.reps
+            step.durationSeconds = targets.duration
+            step.distanceMeters = targets.distance
+            step.targetWeightKilograms = targets.weight
+            step.restSeconds = row.restSeconds
+            step.sideRaw = row.sideRaw
+            step.equipmentNameSnapshot = row.equipment.editorText(replacing: step.equipmentNameSnapshot)
+            step.notes = row.notes.editorText(replacing: step.notes)
+            step.updatedAt = .now
+        }
     }
 
     func activeWorkoutPlans() -> [WorkoutPlan] {
@@ -92,97 +153,6 @@ extension HealthDataRepository {
             context.rollback()
             throw error
         }
-    }
-
-    // MARK: Steps
-
-    func addWorkoutStep(_ step: WorkoutStep, to plan: WorkoutPlan) {
-        step.order = plan.steps.count
-        step.plan = plan
-        step.updatedAt = .now
-        context.insert(step)
-        plan.updatedAt = .now
-        normalizeStepOrder(in: plan)
-        persistWorkoutPlanChanges()
-    }
-
-    func workoutStepDidChange(_ step: WorkoutStep) {
-        step.updatedAt = .now
-        step.plan?.updatedAt = .now
-        persistWorkoutPlanChanges()
-    }
-
-    func removeWorkoutStep(_ step: WorkoutStep) {
-        let plan = step.plan
-        context.delete(step)
-        if let plan {
-            plan.updatedAt = .now
-            normalizeStepOrder(in: plan, excluding: step.id)
-        }
-        persistWorkoutPlanChanges()
-    }
-
-    func moveWorkoutSteps(in plan: WorkoutPlan, from source: IndexSet, to destination: Int) {
-        var ordered = plan.orderedSteps
-        let validOffsets = source.filter { ordered.indices.contains($0) }
-        guard !validOffsets.isEmpty else { return }
-
-        let moving = validOffsets.map { ordered[$0] }
-        for index in validOffsets.sorted(by: >) {
-            ordered.remove(at: index)
-        }
-
-        let removedBeforeDestination = validOffsets.filter { $0 < destination }.count
-        let adjustedDestination = min(
-            max(destination - removedBeforeDestination, 0),
-            ordered.count
-        )
-        ordered.insert(contentsOf: moving, at: adjustedDestination)
-
-        for (index, step) in ordered.enumerated() {
-            step.order = index
-            step.updatedAt = .now
-        }
-        plan.updatedAt = .now
-        persistWorkoutPlanChanges()
-    }
-
-    func replaceWorkoutSteps(in plan: WorkoutPlan, with steps: [WorkoutStep]) {
-        let oldSteps = plan.steps
-        plan.steps.removeAll()
-        for oldStep in oldSteps {
-            context.delete(oldStep)
-        }
-
-        for (index, step) in steps.enumerated() {
-            step.order = index
-            step.plan = plan
-            context.insert(step)
-        }
-        plan.updatedAt = .now
-        persistWorkoutPlanChanges()
-    }
-
-    // MARK: Location snapshots
-
-    func applyWorkoutLocationSnapshot(_ location: WorkoutLocation?, to plan: WorkoutPlan) {
-        guard let location else {
-            plan.locationIDSnapshot = nil
-            plan.locationNameSnapshot = nil
-            plan.locationCategoryRawSnapshot = nil
-            plan.equipmentSummarySnapshot = nil
-            plan.updatedAt = .now
-            persistWorkoutPlanChanges()
-            return
-        }
-
-        plan.locationIDSnapshot = location.id
-        plan.locationNameSnapshot = location.name
-        plan.locationCategoryRawSnapshot = location.categoryRaw
-        plan.equipmentSummarySnapshot = availableEquipmentNames(in: location)
-            .joined(separator: ", ")
-        plan.updatedAt = .now
-        persistWorkoutPlanChanges()
     }
 
     func matchingActiveLocation(named name: String?) -> WorkoutLocation? {
@@ -248,23 +218,7 @@ extension HealthDataRepository {
 
     // MARK: Helpers
 
-    private func normalizeStepOrder(in plan: WorkoutPlan, excluding excludedID: UUID? = nil) {
-        let ordered = plan.steps
-            .filter { $0.id != excludedID }
-            .sorted {
-                if $0.order == $1.order { return $0.createdAt < $1.createdAt }
-                return $0.order < $1.order
-            }
-        for (index, step) in ordered.enumerated() {
-            step.order = index
-        }
-    }
-
     private func fetchWorkoutPlanModels<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) -> [T] {
         (try? context.fetch(descriptor)) ?? []
-    }
-
-    private func persistWorkoutPlanChanges() {
-        try? context.save()
     }
 }

@@ -13,24 +13,27 @@ struct StructuredWorkoutPlanTests {
         let context = makeContext()
         let repo = HealthDataRepository(context: context)
         let plan = WorkoutPlan(title: "Home strength", estimatedDurationMinutes: 35)
-        repo.addWorkoutPlan(plan)
+        try repo.addWorkoutPlan(plan)
 
-        repo.addWorkoutStep(
+        try repo.addWorkoutStep(
             WorkoutStep(order: 0, type: .warmUp, title: "Warm-up", durationSeconds: 300),
             to: plan
         )
-        repo.addWorkoutStep(
+        try repo.addWorkoutStep(
             WorkoutStep(order: 1, type: .exercise, title: "Goblet squat", sets: 3, reps: 8),
             to: plan
         )
-        repo.addWorkoutStep(
+        try repo.addWorkoutStep(
             WorkoutStep(order: 2, type: .cooldown, title: "Easy mobility", durationSeconds: 240),
             to: plan
         )
 
         #expect(plan.orderedSteps.map(\.title) == ["Warm-up", "Goblet squat", "Easy mobility"])
 
-        repo.moveWorkoutSteps(in: plan, from: IndexSet(integer: 0), to: 3)
+        var edit = NellEdit(NellPlanDraft(plan))
+        let first = edit.draft.steps.removeFirst()
+        edit.draft.steps.append(first)
+        try repo.savePlan(edit)
 
         #expect(plan.orderedSteps.map(\.title) == ["Goblet squat", "Easy mobility", "Warm-up"])
         #expect(plan.orderedSteps.map(\.order) == [0, 1, 2])
@@ -44,19 +47,21 @@ struct StructuredWorkoutPlanTests {
         let context = makeContext()
         let repo = HealthDataRepository(context: context)
         let location = WorkoutLocation(name: "Home", category: .home)
-        repo.addLocation(location)
-        repo.addEquipment(
+        try repo.addLocation(location)
+        try repo.addEquipment(
             EquipmentItem(name: "Dumbbells", category: .dumbbells, isAvailable: true),
             to: location
         )
-        repo.addEquipment(
+        try repo.addEquipment(
             EquipmentItem(name: "Wobble board", category: .wobbleBoard, isAvailable: false),
             to: location
         )
 
         let plan = WorkoutPlan(title: "Home plan")
-        repo.addWorkoutPlan(plan)
-        repo.applyWorkoutLocationSnapshot(location, to: plan)
+        try repo.addWorkoutPlan(plan)
+        var edit = NellEdit(NellPlanDraft(plan))
+        edit.draft.location = repo.planLocation(location)
+        try repo.savePlan(edit)
 
         #expect(plan.locationNameSnapshot == "Home")
         #expect(plan.equipmentSummarySnapshot == "Dumbbells")
@@ -68,12 +73,12 @@ struct StructuredWorkoutPlanTests {
         let context = makeContext()
         let repo = HealthDataRepository(context: context)
         let location = WorkoutLocation(name: "Home", category: .home)
-        repo.addLocation(location)
-        repo.addEquipment(
+        try repo.addLocation(location)
+        try repo.addEquipment(
             EquipmentItem(name: "Dumbbells", category: .dumbbells, isAvailable: true),
             to: location
         )
-        repo.addEquipment(
+        try repo.addEquipment(
             EquipmentItem(name: "Stationary bike", category: .stationaryBike, isAvailable: false),
             to: location
         )
