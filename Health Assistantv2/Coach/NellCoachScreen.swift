@@ -8,9 +8,18 @@ struct NellCoachScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             coachHeader
+            if let state = sharedEngine?.availability, state.grant != nil {
+                Text(state.message)
+                    .font(Theme.FontToken.caption)
+                    .foregroundStyle(NellPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, NellLayout.screenPadding)
+                    .padding(.bottom, Theme.Spacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(NellPalette.surface)
+            }
             Divider()
             ChatView(sharedEngine: $sharedEngine)
-                .padding(.bottom, Theme.Size.tabBarHeight + Theme.Spacing.sm)
                 .toolbar(.hidden, for: .navigationBar)
         }
         .background(Theme.GradientToken.screen)
@@ -21,20 +30,13 @@ struct NellCoachScreen: View {
             NellMascotView(pose: .thoughtful)
                 .frame(width: 54, height: 54)
 
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text("Nell")
-                    .font(Theme.FontToken.navigationTitle)
-                    .foregroundStyle(NellPalette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("Your health and training companion.")
-                    .font(Theme.FontToken.caption)
-                    .foregroundStyle(NellPalette.textSecondary)
-                    .lineLimit(2)
-            }
+            Text("Nell")
+                .font(Theme.FontToken.navigationTitle)
+                .foregroundStyle(NellPalette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
-            if let engine = sharedEngine, !engine.items.isEmpty {
+            if let engine = sharedEngine, !engine.items.isEmpty || !engine.draft.isEmpty {
                 Button {
                     confirmingClear = true
                 } label: {
@@ -48,7 +50,7 @@ struct NellCoachScreen: View {
                     Button("Clear conversation", role: .destructive) { engine.clearConversation() }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This clears chat and unsaved proposals, not your saved health records. It does not erase provider-side data.")
+                    Text("This clears chat, your draft and unsaved proposals. Your saved health records and provider data stay unchanged.")
                 }
             }
             NellSettingsLogoButton()

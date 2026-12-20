@@ -67,9 +67,14 @@ final class ScreenshotCaptureUITests: XCTestCase {
         capture("01-today-populated")
 
         selectTab(app, identifier: "shell.tab.nell")
-        let composer = element(app, "coach.composer")
-        XCTAssertTrue(composer.waitForExistence(timeout: 10))
-        XCTAssertTrue(composer.isHittable)
+        XCTAssertTrue(element(app, "coach.offline.status").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "coach.composer").exists)
+        let message = app.staticTexts["I had two eggs and toast"]
+        for _ in 0..<4 {
+            if message.exists && message.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(message.isHittable)
         capture("02-nell-conversation")
 
         selectTab(app, identifier: "shell.tab.nutrition")
@@ -109,6 +114,30 @@ final class ScreenshotCaptureUITests: XCTestCase {
         selectTab(app, identifier: "shell.tab.log")
         XCTAssertTrue(app.staticTexts["What would you like to log?"].waitForExistence(timeout: 10))
         capture("09-log")
+    }
+
+    @MainActor
+    func testCaptureOfflineNellAndLocalDestinations() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-nell-screenshot-demo", "-nell-empty-chat", "-nell.onboarding.completed", "YES"]
+        let destinations = [
+            ("meal", "Meal", "32-nell-manual-meal"),
+            ("workout", "New Workout", "33-nell-manual-workout"),
+            ("sleep", "Sleep", "34-nell-sleep"),
+            ("checkIn", "Check-in", "35-nell-check-in"),
+            ("progress", "Progress", "36-nell-progress")
+        ]
+        for (action, title, name) in destinations {
+            app.launch()
+            selectTab(app, identifier: "shell.tab.nell")
+            XCTAssertTrue(element(app, "coach.offline.status").waitForExistence(timeout: 10))
+            XCTAssertFalse(element(app, "coach.send").exists)
+            if action == "meal" { capture("31-nell-empty-offline") }
+            tapVisible(element(app, "coach.local.\(action)"), in: app, scroll: true, avoidBottomOverlay: true)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
+            capture(name)
+            app.terminate()
+        }
     }
 
     func testCapturePersonalHealthAndNutrition() throws {

@@ -16,6 +16,25 @@ struct NellReleasePolicyTests {
             try NellAIConnection.authorize(.anthropic, savedContext: true, defaults: defaults)
         }
         #expect(NellAIConnection.consent(defaults: defaults) == nil)
+        let priorGrant = NellAIConsent(provider: .anthropic, revision: UUID(), savedContext: true, version: 1)
+        defaults.set(try JSONEncoder().encode(priorGrant), forKey: NellAIConnection.consentKey)
+        #expect(NellAIConnection.consent(defaults: defaults) == priorGrant)
+        let service = NellChatService(
+            active: {
+                Issue.record("Release checked developer credentials.")
+                return priorGrant
+            },
+            budget: { 500 },
+            usage: {
+                Issue.record("Release read the usage ledger.")
+                return NellAIUsageLedger()
+            },
+            reply: { _, _, _, _ in
+                Issue.record("Release attempted a chat request.")
+                throw AIClientError.developmentOnly
+            }
+        )
+        #expect(service.availability(networkAvailable: true) == .unavailable)
         #expect(NellAIConnection.active == nil)
         #expect(AIClientFactory.makeDefault() is StubAIClient)
         #endif

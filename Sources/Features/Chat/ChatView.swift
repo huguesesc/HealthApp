@@ -10,7 +10,9 @@ struct ChatView: View {
     /// conversation survives tab switches instead of resetting every time the
     /// Coach destination is rebuilt.
     @Binding var sharedEngine: ChatEngine?
-    @State private var draft = ""
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var destination: NellLogDestination?
+    @AppStorage(NellAIConnection.monthlyBudgetKey) private var budget = NellAIConnection.defaultBudgetCents
     @AppStorage(NellAIConnection.consentKey) private var aiConsentData = Data()
 
     init(sharedEngine: Binding<ChatEngine?>) {
@@ -20,30 +22,60 @@ struct ChatView: View {
     private var engine: ChatEngine? { sharedEngine }
 
     var body: some View {
-        let _ = aiConsentData
         Group {
             if let engine {
                 conversation(engine)
+                    .onAppear { refreshConnection() }
             } else {
                 Color.clear
             }
         }
-        .navigationTitle("Assistant")
+        .navigationTitle("Nell")
+        .navigationDestination(item: $destination) { route in
+            route.screen
+                .environment(\.nellManualEntryOnly, true)
+                .toolbar(.visible, for: .navigationBar)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if sharedEngine == nil {
                 sharedEngine = ChatEngine(modelContext: modelContext)
             }
         }
+        .onChange(of: aiConsentData) { refreshConnection() }
+        .onChange(of: budget) { refreshConnection() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { refreshConnection() }
+        }
+    }
+
+    private func refreshConnection() {
+        engine?.refreshAvailability()
+        #if DEBUG
+        engine?.monitorConnectivity()
+        #endif
     }
 
     private func conversation(_ engine: ChatEngine) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if engine.items.isEmpty {
-                        ChatEmptyState(hasKey: engine.hasKey) { suggestion in
-                            engine.send(suggestion)
+                    if let grant = engine.availability.grant {
+                        if engine.items.isEmpty {
+                            ChatEmptyState(grant: grant) { suggestion in
+                                engine.send(suggestion, to: grant)
+                            }
+                        }
+                    } else {
+                        NellOfflineActions(availability: engine.availability, hasDraft: !engine.draft.isEmpty) {
+                            destination = $0
+                        }
+                        .id("localActions")
+                        if !engine.items.isEmpty {
+                            Text("Conversation")
+                                .font(Theme.FontToken.cardTitle)
+                                .foregroundStyle(NellPalette.textPrimary)
+                                .accessibilityAddTraits(.isHeader)
                         }
                     }
                     ForEach(engine.items) { item in
@@ -67,20 +99,29 @@ struct ChatView: View {
             }
             .background(Theme.GradientToken.screen)
             .task {
-                if !engine.items.isEmpty {
-                    await Task.yield()
+                await Task.yield()
+                if !Task.isCancelled, !engine.items.isEmpty, engine.availability.grant != nil {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .onChange(of: engine.availability.grant) {
+                if engine.availability.grant == nil {
+                    proxy.scrollTo("localActions", anchor: .top)
+                } else if !engine.items.isEmpty {
+                    scrollToLatest(proxy)
+                }
+            }
             .onChange(of: engine.items.count) {
-                scrollToLatest(proxy)
+                if engine.availability.grant != nil { scrollToLatest(proxy) }
             }
             .onChange(of: engine.isThinking) {
-                scrollToLatest(proxy)
+                if engine.availability.grant != nil { scrollToLatest(proxy) }
             }
             .safeAreaInset(edge: .bottom) {
-                composer(engine)
+                if let grant = engine.availability.grant {
+                    composer(engine, grant: grant)
+                }
             }
         }
     }
@@ -118,9 +159,11 @@ struct ChatView: View {
         }
     }
 
-    private func composer(_ engine: ChatEngine) -> some View {
-        HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
-            TextField("Message Nell", text: $draft, axis: .vertical)
+    private func composer(_ engine: ChatEngine, grant: NellAIConsent) -> some View {
+        @Bindable var engine = engine
+        let disabled = engine.draft.trimmed.isEmpty || engine.isThinking
+        return HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
+            TextField("Message Nell", text: $engine.draft, axis: .vertical)
                 .lineLimit(1...4)
                 .font(Theme.FontToken.body)
                 .padding(.vertical, Theme.Spacing.sm)
@@ -136,20 +179,22 @@ struct ChatView: View {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .stroke(NellPalette.border, lineWidth: Theme.Border.standard)
                 }
-                .onSubmit(sendDraft)
-            Button(action: sendDraft) {
+                .onSubmit { engine.sendDraft(to: grant) }
+            Button {
+                engine.sendDraft(to: grant)
+            } label: {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 32))
                     .foregroundStyle(
-                        draft.trimmed.isEmpty || engine.isThinking
+                        disabled
                             ? NellPalette.textTertiary
                             : NellPalette.primary
                     )
                     .frame(width: NellLayout.minimumTouchTarget, height: NellLayout.minimumTouchTarget)
                     .contentShape(Rectangle())
             }
-            .disabled(draft.trimmed.isEmpty || engine.isThinking)
-            .accessibilityLabel("Send message")
+            .disabled(disabled)
+            .accessibilityLabel("Send message to \(grant.provider.name)")
             .accessibilityIdentifier("coach.send")
         }
         .padding(.horizontal, NellLayout.screenPadding)
@@ -169,27 +214,25 @@ struct ChatView: View {
             }
         }
     }
-
-    private func sendDraft() {
-        guard let engine, !engine.isThinking, !draft.trimmed.isEmpty else { return }
-        let text = draft.trimmed
-        draft = ""
-        engine.send(text)
-    }
 }
 
 // MARK: - Empty state
 
 private struct ChatEmptyState: View {
-    let hasKey: Bool
+    let grant: NellAIConsent
     let onSelectSuggestion: (String) -> Void
 
-    private let suggestions = [
-        "I had two eggs and toast",
-        "Did push day — bench 3×8 at 60 kg",
-        "Build me a 35-minute workout for Home",
-        "How has my week been?",
-    ]
+    private var suggestions: [String] {
+        let logging = [
+            "I had two eggs and toast",
+            "Did push day — bench 3×8 at 60 kg",
+        ]
+        guard grant.savedContext else { return logging }
+        return logging + [
+            "Build me a 35-minute workout for Home",
+            "How has my week been?",
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -212,17 +255,7 @@ private struct ChatEmptyState: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(NellPalette.moss)
-                    .accessibilityHint("Sends this to Nell")
-                }
-            }
-            if !hasKey {
-                NavigationLink {
-                    NellAIConnectionView()
-                } label: {
-                    Label("Choose an AI connection",
-                          systemImage: "key")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.clay)
+                    .accessibilityHint("Sends this message to \(grant.provider.name)")
                 }
             }
         }
@@ -351,6 +384,7 @@ private struct ProposalCard: View {
     }
 
     private func confirmProposal() {
+        guard proposal.status == .pending else { return }
         guard let editedPlan else {
             engine.confirm(proposal)
             return

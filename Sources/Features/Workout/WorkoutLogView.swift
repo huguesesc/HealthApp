@@ -97,6 +97,7 @@ struct WorkoutLogView: View {
 
 private struct WorkoutEntryForm: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.nellManualEntryOnly) private var manualOnly
     @Environment(\.dismiss) private var dismiss
 
     @State private var type = ""
@@ -110,10 +111,12 @@ private struct WorkoutEntryForm: View {
 
     @State private var freeformText: String
     @State private var isParsing = false
+    @State private var finished = false
+    @State private var saveFailed = false
     @State private var parseError: String?
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
-    private var hasKey: Bool { APIKeyStore.read()?.isEmpty == false }
+    private var hasKey: Bool { !manualOnly && NellAIConnection.active != nil }
 
     init(initialFreeformText: String = "") {
         _freeformText = State(initialValue: initialFreeformText)
@@ -123,43 +126,8 @@ private struct WorkoutEntryForm: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: NellLayout.sectionSpacing) {
-                    NellCard {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                            NellTextField(
-                                title: "Describe it",
-                                text: $freeformText,
-                                prompt: "e.g. push day — bench 3 × 8 at 60 kg",
-                                axis: .vertical,
-                                lineLimit: 2...6
-                            )
-
-                            Button {
-                                parseWithAI()
-                            } label: {
-                                if isParsing {
-                                    HStack(spacing: Theme.Spacing.xs) {
-                                        ProgressView().tint(Color.white)
-                                        Text("Filling in…")
-                                    }
-                                } else {
-                                    Label("Fill in with AI", systemImage: "sparkles")
-                                }
-                            }
-                            .buttonStyle(.nellPrimary)
-                            .disabled(freeformText.trimmed.isEmpty || isParsing || !hasKey)
-
-                            if !hasKey {
-                                Text("Manual logging works without a Coach connection.")
-                                    .font(Theme.FontToken.caption)
-                                    .foregroundStyle(NellPalette.textSecondary)
-                            }
-
-                            if let parseError {
-                                Label(parseError, systemImage: "exclamationmark.triangle")
-                                    .font(Theme.FontToken.caption)
-                                    .foregroundStyle(NellPalette.destructive)
-                            }
-                        }
+                    if !manualOnly {
+                        extractionCard
                     }
 
                     if !type.trimmed.isEmpty || !draftSets.isEmpty {
@@ -210,7 +178,7 @@ private struct WorkoutEntryForm: View {
                     if !draftSets.isEmpty {
                         NellSectionHeader(
                             title: "Sets to save",
-                            subtitle: "Review the parsed details before saving."
+                            subtitle: "Review the details before saving."
                         )
 
                         NellCard(padding: 0) {
@@ -242,6 +210,11 @@ private struct WorkoutEntryForm: View {
                 .padding(NellLayout.screenPadding)
             }
             .background(NellPalette.groupedBackground)
+            .alert("Couldn’t save workout", isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Your draft is still here. Please try again.")
+            }
             .navigationTitle("New Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -250,7 +223,48 @@ private struct WorkoutEntryForm: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .disabled(type.trimmed.isEmpty)
+                        .disabled(type.trimmed.isEmpty || finished || isParsing)
+                }
+            }
+        }
+    }
+
+    private var extractionCard: some View {
+        NellCard {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                NellTextField(
+                    title: "Describe it",
+                    text: $freeformText,
+                    prompt: "e.g. push day — bench 3 × 8 at 60 kg",
+                    axis: .vertical,
+                    lineLimit: 2...6
+                )
+
+                Button {
+                    parseWithAI()
+                } label: {
+                    if isParsing {
+                        HStack(spacing: Theme.Spacing.xs) {
+                            ProgressView().tint(Color.white)
+                            Text("Filling in…")
+                        }
+                    } else {
+                        Label("Fill in with AI", systemImage: "sparkles")
+                    }
+                }
+                .buttonStyle(.nellPrimary)
+                .disabled(freeformText.trimmed.isEmpty || isParsing || !hasKey)
+
+                if !hasKey {
+                    Text("Manual logging works without a Coach connection.")
+                        .font(Theme.FontToken.caption)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+
+                if let parseError {
+                    Label(parseError, systemImage: "exclamationmark.triangle")
+                        .font(Theme.FontToken.caption)
+                        .foregroundStyle(NellPalette.destructive)
                 }
             }
         }
@@ -299,6 +313,7 @@ private struct WorkoutEntryForm: View {
     }
 
     private func save() {
+        guard !finished, !isParsing, !type.trimmed.isEmpty else { return }
         let session = WorkoutSession(
             type: type.trimmed,
             durationMinutes: Int(duration),
@@ -312,8 +327,13 @@ private struct WorkoutEntryForm: View {
                 order: index
             )
         }
-        repo.addWorkout(session)
-        dismiss()
+        do {
+            try repo.addWorkoutChecked(session)
+            finished = true
+            dismiss()
+        } catch {
+            saveFailed = true
+        }
     }
 }
 

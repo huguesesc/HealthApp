@@ -236,7 +236,7 @@ private struct NellTabBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Nell")
         .accessibilityAddTraits(selection == .coach ? .isSelected : [])
-        .accessibilityHint("Open your Nell conversation")
+        .accessibilityHint("Open Nell for local actions or conversation")
         .accessibilityIdentifier("shell.tab.nell")
     }
 

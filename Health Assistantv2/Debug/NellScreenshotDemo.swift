@@ -279,6 +279,7 @@ enum NellScreenshotDemo {
     /// anything to a model service.
     @MainActor
     static func demoChatItems() -> [ChatItem] {
+        if ProcessInfo.processInfo.arguments.contains("-nell-empty-chat") { return [] }
         let meal = MealProposal(
             description: "Two eggs and toast",
             items: [

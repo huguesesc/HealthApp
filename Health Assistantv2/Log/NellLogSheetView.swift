@@ -37,18 +37,7 @@ struct NellLogSheetView: View {
                 }
             }
             .navigationDestination(for: NellLogDestination.self) { destination in
-                switch destination {
-                case .meal(let text):
-                    MealEntryView(initialText: text)
-                case .workout(let text):
-                    WorkoutLogView(initialFreeformText: text)
-                case .sleep:
-                    SleepEntryView()
-                case .checkIn:
-                    CheckInView()
-                case .cycle:
-                    NellCycleView()
-                }
+                destination.screen
             }
         }
     }
@@ -198,12 +187,37 @@ struct NellLogSheetView: View {
     }
 }
 
-private enum NellLogDestination: Hashable {
+enum NellLogDestination: Hashable, Sendable {
     case meal(String)
     case workout(String)
     case sleep
     case checkIn
     case cycle
+    case progress
+
+    @MainActor @ViewBuilder
+    var screen: some View {
+        switch self {
+        case .meal(let text): MealEntryView(initialText: text)
+        case .workout(let text): WorkoutLogView(initialFreeformText: text)
+        case .sleep: SleepEntryView()
+        case .checkIn: CheckInView()
+        case .cycle: NellCycleView()
+        case .progress: NellProgressView()
+        }
+    }
+}
+
+// A form opened as manual stays manual even if connectivity returns mid-edit.
+private struct NellManualEntryKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var nellManualEntryOnly: Bool {
+        get { self[NellManualEntryKey.self] }
+        set { self[NellManualEntryKey.self] = newValue }
+    }
 }
 
 private enum NellLogCategory: String, CaseIterable, Identifiable {

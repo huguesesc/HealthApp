@@ -1,7 +1,7 @@
 import Foundation
 
 /// Fixed provider identities: no arbitrary endpoints or custom headers.
-enum NellAIProvider: String, Codable, CaseIterable, Identifiable {
+enum NellAIProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     case anthropic, openAI, gemini
     var id: String { rawValue }
     var name: String {
@@ -60,7 +60,7 @@ enum NellAIProvider: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct NellAIConsent: Codable, Equatable {
+struct NellAIConsent: Codable, Equatable, Sendable {
     let provider: NellAIProvider
     let revision: UUID
     let savedContext: Bool

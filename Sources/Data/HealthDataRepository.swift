@@ -79,28 +79,29 @@ struct HealthDataRepository {
 
     /// The caller can distinguish a committed log from a failed save.
     func addWorkoutChecked(_ session: WorkoutSession) throws {
+        try insertChecked(session, event: .workoutCompleted, detail: session.type)
+    }
+
+    func addSleepChecked(_ entry: SleepEntry) throws {
+        try insertChecked(entry, event: .sleepLogged)
+    }
+
+    func addCheckInChecked(_ checkIn: DailyCheckIn) throws {
+        try insertChecked(checkIn, event: .checkInCompleted)
+    }
+
+    private func insertChecked<Record: PersistentModel>(
+        _ record: Record, event: ActivityEventType, detail: String? = nil
+    ) throws {
         guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
-        let event = ActivityEvent(type: .workoutCompleted, detail: session.type)
-        context.insert(session)
-        context.insert(event)
+        context.insert(record)
+        insertEvent(event, detail: detail)
         do {
             try context.save()
         } catch {
             context.rollback()
             throw error
         }
-    }
-
-    func addSleep(_ entry: SleepEntry) {
-        context.insert(entry)
-        insertEvent(.sleepLogged)
-        persist()
-    }
-
-    func addCheckIn(_ checkIn: DailyCheckIn) {
-        context.insert(checkIn)
-        insertEvent(.checkInCompleted)
-        persist()
     }
 
     /// Record an event that isn't tied to one of the add* helpers (e.g. a

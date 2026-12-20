@@ -179,6 +179,15 @@ final class ChatEngine {
     private(set) var items: [ChatItem] = []
     private(set) var isThinking = false
     var errorMessage: String?
+    // In-memory only. A tab switch or loss of connectivity must not submit or
+    // destroy an unsent draft. It never forms part of the outbound history.
+    var draft = ""
+    private(set) var availability: NellChatAvailability = .disconnected
+    private let service: NellChatService
+    private var networkAvailable = false
+    #if DEBUG
+    @ObservationIgnored private var pathObserver: NellChatPathObserver?
+    #endif
 
     private var history: [ChatTurn] = []
     private var historyGrant: NellAIConsent?
@@ -190,8 +199,10 @@ final class ChatEngine {
 
     init(
         modelContext: ModelContext,
-        exerciseCatalogRepository: any ExerciseCatalogRepositoryProviding = BundledExerciseCatalogRepository()
+        exerciseCatalogRepository: any ExerciseCatalogRepositoryProviding = BundledExerciseCatalogRepository(),
+        service: NellChatService? = nil
     ) {
+        self.service = service ?? .live
         self.modelContext = modelContext
         self.exerciseCatalogRepository = exerciseCatalogRepository
         #if DEBUG
@@ -205,7 +216,38 @@ final class ChatEngine {
         HealthDataRepository(context: modelContext)
     }
 
-    var hasKey: Bool { NellAIConnection.active != nil }
+    func refreshAvailability() {
+        let state = service.availability(networkAvailable: networkAvailable)
+        if availability != state { availability = state }
+        if let historyGrant, historyGrant != state.grant {
+            history.removeAll()
+            self.historyGrant = nil
+            generatedWorkoutValidationContext = nil
+        }
+    }
+
+    #if DEBUG
+    func monitorConnectivity() {
+        switch availability {
+        case .unavailable, .disconnected, .paused:
+            pathObserver = nil
+            networkAvailable = false
+        case .noNetwork:
+            guard pathObserver == nil else { return }
+            pathObserver = NellChatPathObserver { [weak self] available in
+                guard let self, self.pathObserver != nil else { return }
+                self.updateNetwork(available)
+            }
+        case .connected, .budgetReached, .usageUnavailable:
+            break
+        }
+    }
+    #endif
+
+    func updateNetwork(_ available: Bool) {
+        networkAvailable = available
+        refreshAvailability()
+    }
 
     private var demographicPermission: Bool {
         repo.existingProfile()?.sharePersonalHealthContext == true
@@ -215,6 +257,8 @@ final class ChatEngine {
     /// proposal cards are cleared after the user's explicit confirmation.
     func clearConversation() {
         guard !isThinking else { return }
+        for case .proposal(let card) in items { discard(card) }
+        draft = ""
         items.removeAll()
         history.removeAll()
         historyGrant = nil
@@ -224,22 +268,28 @@ final class ChatEngine {
 
     // MARK: Sending
 
-    func send(_ text: String) {
+    @discardableResult
+    func sendDraft(to grant: NellAIConsent) -> Task<Void, Never>? {
+        guard let task = send(draft, to: grant) else { return nil }
+        draft = ""
+        return task
+    }
+
+    @discardableResult
+    func send(_ text: String, to displayedGrant: NellAIConsent? = nil) -> Task<Void, Never>? {
         let trimmed = text.trimmed
         guard !trimmed.isEmpty, !isThinking,
-              localDataGeneration == NellLocalDataGeneration.current else { return }
+              localDataGeneration == NellLocalDataGeneration.current else { return nil }
+        guard let grant = availability.grant, displayedGrant == nil || displayedGrant == grant else { return nil }
+        refreshAvailability()
+        guard availability.grant == grant,
+              !NellAIRequestCoordinator.shared.isBackgrounded else { return nil }
         errorMessage = nil
         guard trimmed.utf8.count <= 12_000 else {
             errorMessage = AIErrorMessage.describe(AIClientError.requestTooLarge, operation: "message")
-            return
+            return nil
         }
         items.append(.user(UUID(), trimmed))
-        guard let grant = NellAIConnection.active else {
-            // An offline message must never become part of a later outbound
-            // conversation when the user eventually connects a provider.
-            items.append(.assistant(UUID(), "AI is offline. Connect a provider in Settings when you want to send a request. Manual tracking is still available."))
-            return
-        }
         let demographics = demographicPermission
         if historyGrant != grant || historyDemographicPermission != demographics {
             history.removeAll()
@@ -251,31 +301,36 @@ final class ChatEngine {
         history.append(ChatTurn(role: .user, content: [.text(trimmed)]))
         generatedWorkoutValidationContext = nil
         isThinking = true
-        Task { await runLoop(grant: grant, demographics: demographics, checkpoint: checkpoint) }
+        return Task { await runLoop(grant: grant, demographics: demographics, checkpoint: checkpoint) }
     }
 
     private func checkGrant(_ grant: NellAIConsent, demographics: Bool) throws {
         try Task.checkCancellation()
         guard localDataGeneration == NellLocalDataGeneration.current,
               !NellAIRequestCoordinator.shared.isBackgrounded,
-              NellAIConnection.active == grant, demographicPermission == demographics else {
+              historyGrant == grant, service.active() == grant,
+              demographicPermission == demographics else {
             throw AIClientError.connectionChanged
         }
     }
 
     private func runLoop(grant: NellAIConsent, demographics: Bool, checkpoint: [ChatTurn]) async {
-        let client = NellProviderAIClient(grant: grant)
         let allowedTools = Self.tools.filter {
             NellCoachToolPolicy.allows($0.name, savedContext: grant.savedContext)
         }
         let system = Self.systemPrompt + (grant.savedContext ? "" :
             "\nThe user has not authorized access to saved records. Do not request or imply access to them. Offer general suggestions; saved workout-plan drafting requires context permission.")
-        defer { isThinking = false }
+        defer {
+            isThinking = false
+            refreshAvailability()
+        }
         do {
             // No hidden retries, and every round passes the budget gate.
             for round in 0..<8 {
                 try checkGrant(grant, demographics: demographics)
-                let reply = try await client.chat(history, tools: allowedTools, system: system)
+                refreshAvailability()
+                guard availability.grant == grant else { throw AIClientError.connectionChanged }
+                let reply = try await service.reply(grant, history, allowedTools, system)
                 try checkGrant(grant, demographics: demographics)
 
                 var assistantContent: [ChatContent] = []
@@ -311,7 +366,9 @@ final class ChatEngine {
         } catch {
             // Restore a complete prior turn boundary. Do not retry failed
             // billable calls or replay a partial tool exchange.
-            history = (NellAIConnection.active == grant && demographicPermission == demographics) ? checkpoint : []
+            let unchanged = historyGrant == grant && service.active() == grant &&
+                demographicPermission == demographics
+            history = unchanged ? checkpoint : []
             generatedWorkoutValidationContext = nil
             errorMessage = AIErrorMessage.describe(error, operation: "Coach response")
         }

@@ -4,6 +4,8 @@ import SwiftUI
 /// Short daily self-report: energy, mood, soreness, focus, stress, plus a note.
 struct CheckInView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.nellManualEntryOnly) private var manualOnly
     @Query(sort: \DailyCheckIn.date, order: .reverse) private var checkIns: [DailyCheckIn]
 
     @State private var energy = 3
@@ -12,6 +14,9 @@ struct CheckInView: View {
     @State private var focus = 3
     @State private var stress = 3
     @State private var note = ""
+
+    @State private var finished = false
+    @State private var saveFailed = false
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
@@ -31,6 +36,11 @@ struct CheckInView: View {
 
             Section {
                 Button("Save check-in", action: save)
+                    .disabled(finished)
+                if saveFailed {
+                    Text("Couldn’t save this check-in. Your draft is still here. Please try again.")
+                        .foregroundStyle(NellPalette.destructive)
+                }
             }
 
             Section("History") {
@@ -62,6 +72,7 @@ struct CheckInView: View {
     }
 
     private func save() {
+        guard !finished else { return }
         let checkIn = DailyCheckIn(
             energy: energy,
             mood: mood,
@@ -70,8 +81,18 @@ struct CheckInView: View {
             stress: stress,
             note: note.trimmed.isEmpty ? nil : note.trimmed
         )
-        repo.addCheckIn(checkIn)
-        note = ""
+        do {
+            try repo.addCheckInChecked(checkIn)
+            saveFailed = false
+            if manualOnly {
+                finished = true
+                dismiss()
+            } else {
+                note = ""
+            }
+        } catch {
+            saveFailed = true
+        }
     }
 }
 

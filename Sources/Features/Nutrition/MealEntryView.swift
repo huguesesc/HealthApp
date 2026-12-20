@@ -6,6 +6,7 @@ import UIKit
 /// model and never saves until the user reviews the result.
 struct MealEntryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.nellManualEntryOnly) private var manualOnly
     @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
 
     @State private var text: String
@@ -36,7 +37,7 @@ struct MealEntryView: View {
     }
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
-    private var hasKey: Bool { APIKeyStore.read()?.isEmpty == false }
+    private var hasKey: Bool { !manualOnly && NellAIConnection.active != nil }
 
     init(initialText: String = "", initialDate: Date = .now, repeating: NellMealRepeatDraft? = nil) {
         _text = State(initialValue: repeating?.description ?? initialText)
@@ -57,7 +58,9 @@ struct MealEntryView: View {
                 Text("Log a Meal")
                     .font(Theme.FontToken.largeScreenTitle)
                     .foregroundStyle(NellPalette.textPrimary)
-                Text("Describe it naturally, then review every estimate before saving.")
+                Text(manualOnly
+                    ? "Describe your meal and add any nutrition values you know."
+                    : "Describe it naturally, then review every estimate before saving.")
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
             }
@@ -78,28 +81,30 @@ struct MealEntryView: View {
 
                     NellMealPortionGuide()
 
-                    Button(action: estimateWithAI) {
-                        if isEstimating {
-                            HStack(spacing: Theme.Spacing.xs) {
-                                ProgressView().tint(NellPalette.primary)
-                                Text("Estimating…")
+                    if !manualOnly {
+                        Button(action: estimateWithAI) {
+                            if isEstimating {
+                                HStack(spacing: Theme.Spacing.xs) {
+                                    ProgressView().tint(NellPalette.primary)
+                                    Text("Estimating…")
+                                }
+                            } else {
+                                Label("Estimate with AI", systemImage: "sparkles")
                             }
-                        } else {
-                            Label("Estimate with AI", systemImage: "sparkles")
                         }
-                    }
-                    .buttonStyle(.nellSecondary)
-                    .disabled(text.trimmed.isEmpty || isEstimating || !hasKey)
+                        .buttonStyle(.nellSecondary)
+                        .disabled(text.trimmed.isEmpty || isEstimating || !hasKey)
 
-                    if !hasKey {
-                        Label(
-                            "Coach connection is required only for estimation. Manual logging still works.",
-                            systemImage: "key"
-                        )
-                        .font(Theme.FontToken.caption)
-                        .foregroundStyle(NellPalette.textSecondary)
-                        NavigationLink("Open connection settings") { SettingsView() }
-                            .font(Theme.FontToken.secondaryBody.weight(.semibold))
+                        if !hasKey {
+                            Label(
+                                "Coach connection is required only for estimation. Manual logging still works.",
+                                systemImage: "key"
+                            )
+                            .font(Theme.FontToken.caption)
+                            .foregroundStyle(NellPalette.textSecondary)
+                            NavigationLink("Open connection settings") { SettingsView() }
+                                .font(Theme.FontToken.secondaryBody.weight(.semibold))
+                        }
                     }
 
                     if let estimateNote {
@@ -116,7 +121,7 @@ struct MealEntryView: View {
             }
 
             NellSectionHeader(
-                title: "Editable estimate",
+                title: manualOnly ? "Nutrition" : "Editable estimate",
                 subtitle: "Leave any value blank when it is unknown."
             )
 
