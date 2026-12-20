@@ -7,10 +7,13 @@ struct WorkoutLogView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
 
     @State private var showingAdd: Bool
-    private let initialFreeformText: String
+    @State private var initialFreeformText: String
+    @State private var saved = false
+    private let onSaved: () -> Void
 
-    init(initialFreeformText: String? = nil) {
-        self.initialFreeformText = initialFreeformText ?? ""
+    init(initialFreeformText: String? = nil, onSaved: @escaping () -> Void = {}) {
+        self.onSaved = onSaved
+        _initialFreeformText = State(initialValue: initialFreeformText ?? "")
         _showingAdd = State(initialValue: initialFreeformText != nil)
     }
 
@@ -29,6 +32,7 @@ struct WorkoutLogView: View {
                 Spacer()
 
                 Button {
+                    saved = false
                     showingAdd = true
                 } label: {
                     Image(systemName: "plus")
@@ -40,6 +44,9 @@ struct WorkoutLogView: View {
                 .accessibilityLabel("Log a workout")
             }
 
+            if saved {
+                Label("Workout saved", systemImage: "checkmark.circle")
+            }
             if sessions.isEmpty {
                 NellEmptyState(
                     title: "No workouts yet",
@@ -47,6 +54,7 @@ struct WorkoutLogView: View {
                     systemImage: "figure.strengthtraining.traditional",
                     actionTitle: "Log workout"
                 ) {
+                    saved = false
                     showingAdd = true
                 }
             } else {
@@ -83,7 +91,11 @@ struct WorkoutLogView: View {
         .navigationTitle("Workouts")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingAdd) {
-            WorkoutEntryForm(initialFreeformText: initialFreeformText)
+            WorkoutEntryForm(initialFreeformText: initialFreeformText) {
+                initialFreeformText = ""
+                saved = true
+                onSaved()
+            }
         }
     }
 
@@ -100,26 +112,20 @@ private struct WorkoutEntryForm: View {
     @Environment(\.nellManualEntryOnly) private var manualOnly
     @Environment(\.dismiss) private var dismiss
 
-    @State private var type = ""
-    @State private var effort = 5
-    @State private var duration = ""
-
-    @State private var draftSets: [DraftSet] = []
-    @State private var newExercise = ""
-    @State private var newReps = 8
-    @State private var newWeight = ""
-
-    @State private var freeformText: String
+    let onSaved: () -> Void
+    @State private var draft: NellWorkoutDraft
+    @State private var submission = NellManualSave()
+    @State private var setError: String?
     @State private var isParsing = false
-    @State private var finished = false
-    @State private var saveFailed = false
     @State private var parseError: String?
+    @State private var confirmDetails = false
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
     private var hasKey: Bool { !manualOnly && NellAIConnection.active != nil }
 
-    init(initialFreeformText: String = "") {
-        _freeformText = State(initialValue: initialFreeformText)
+    init(initialFreeformText: String, onSaved: @escaping () -> Void) {
+        self.onSaved = onSaved
+        _draft = State(initialValue: NellWorkoutDraft(description: initialFreeformText))
     }
 
     var body: some View {
@@ -130,9 +136,9 @@ private struct WorkoutEntryForm: View {
                         extractionCard
                     }
 
-                    if !type.trimmed.isEmpty || !draftSets.isEmpty {
+                    if !draft.type.trimmed.isEmpty || !draft.sets.isEmpty {
                         WorkoutMotionView(
-                            title: draftSets.first?.name ?? type,
+                            title: draft.sets.first?.name ?? draft.type,
                             type: .exercise,
                             presentation: .pair,
                             showsLabels: true
@@ -147,12 +153,15 @@ private struct WorkoutEntryForm: View {
                     NellSectionHeader(title: "Session")
                     NellCard {
                         VStack(spacing: Theme.Spacing.sm) {
-                            TextField("Type, e.g. Push / Run", text: $type)
+                            TextField("Type, e.g. Push / Run", text: $draft.type)
                                 .frame(minHeight: NellLayout.minimumTouchTarget)
                             Divider()
-                            Stepper("Effort: \(effort)/10", value: $effort, in: 1...10)
+                            LabeledContent("Effort") {
+                                NellRatingPicker(title: "Effort", value: $draft.effort, maximum: 10)
+                                    .labelsHidden()
+                            }
                             Divider()
-                            TextField("Duration in minutes (optional)", text: $duration)
+                            TextField("Duration in minutes (optional)", text: $draft.duration)
                                 .keyboardType(.numberPad)
                                 .frame(minHeight: NellLayout.minimumTouchTarget)
                         }
@@ -161,21 +170,27 @@ private struct WorkoutEntryForm: View {
                     NellSectionHeader(title: "Add a set")
                     NellCard {
                         VStack(spacing: Theme.Spacing.sm) {
-                            TextField("Exercise", text: $newExercise)
+                            TextField("Exercise", text: $draft.pending.name)
                                 .frame(minHeight: NellLayout.minimumTouchTarget)
                             Divider()
-                            Stepper("Reps: \(newReps)", value: $newReps, in: 1...200)
+                            TextField("Reps", text: $draft.pending.reps)
+                                .keyboardType(.numberPad)
+                                .frame(minHeight: NellLayout.minimumTouchTarget)
                             Divider()
-                            TextField("Weight kg (optional)", text: $newWeight)
+                            TextField("Weight kg (optional)", text: $draft.pending.load)
                                 .keyboardType(.decimalPad)
                                 .frame(minHeight: NellLayout.minimumTouchTarget)
                             Button("Add set", action: addSet)
                                 .buttonStyle(.nellSecondary)
-                                .disabled(newExercise.trimmed.isEmpty)
+                                .disabled(draft.pending == NellWorkoutSetDraft())
+                            if let setError {
+                                Label(setError, systemImage: "exclamationmark.triangle")
+                                    .foregroundStyle(NellPalette.destructive)
+                            }
                         }
                     }
 
-                    if !draftSets.isEmpty {
+                    if !draft.sets.isEmpty {
                         NellSectionHeader(
                             title: "Sets to save",
                             subtitle: "Review the details before saving."
@@ -183,7 +198,7 @@ private struct WorkoutEntryForm: View {
 
                         NellCard(padding: 0) {
                             VStack(spacing: 0) {
-                                ForEach(draftSets) { set in
+                                ForEach(Array(draft.sets.enumerated()), id: \.offset) { index, set in
                                     HStack {
                                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                             Text(set.name)
@@ -194,11 +209,13 @@ private struct WorkoutEntryForm: View {
                                         }
                                         Spacer()
                                         Button(role: .destructive) {
-                                            draftSets.removeAll { $0.id == set.id }
+                                            guard draft.sets.indices.contains(index), draft.sets[index] == set else { return }
+                                            draft.sets.remove(at: index)
                                         } label: {
                                             Image(systemName: "trash")
+                                                .frame(minWidth: 44, minHeight: 44)
                                         }
-                                        .accessibilityLabel("Remove \(set.name)")
+                                        .accessibilityLabel("Remove set \(index + 1), \(set.name)")
                                     }
                                     .padding(Theme.Spacing.md)
                                     Divider()
@@ -210,22 +227,29 @@ private struct WorkoutEntryForm: View {
                 .padding(NellLayout.screenPadding)
             }
             .background(NellPalette.groupedBackground)
-            .alert("Couldn’t save workout", isPresented: $saveFailed) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("Your draft is still here. Please try again.")
-            }
             .navigationTitle("New Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(type.trimmed.isEmpty || finished || isParsing)
+                    Button("Save") {
+                        if draft.description.trimmed.isEmpty { save() }
+                        else { confirmDetails = true }
+                    }
+                    .disabled(draft.type.trimmed.isEmpty || submission.blocked || isParsing)
                 }
             }
+            .confirmationDialog("Save the reviewed workout?", isPresented: $confirmDetails, titleVisibility: .visible) {
+                Button("Save workout details", action: save)
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text("History keeps the session fields and added sets. The description is only used to fill in this draft.")
+            }
+            .onChange(of: draft) {
+                setError = nil
+                submission.clearMessage()
+            }
+            .protectDraft(!submission.saved && draft != NellWorkoutDraft(), closeTitle: "Cancel",
+                          message: submission.message)
         }
     }
 
@@ -234,7 +258,7 @@ private struct WorkoutEntryForm: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 NellTextField(
                     title: "Describe it",
-                    text: $freeformText,
+                    text: $draft.description,
                     prompt: "e.g. push day — bench 3 × 8 at 60 kg",
                     axis: .vertical,
                     lineLimit: 2...6
@@ -253,8 +277,11 @@ private struct WorkoutEntryForm: View {
                     }
                 }
                 .buttonStyle(.nellPrimary)
-                .disabled(freeformText.trimmed.isEmpty || isParsing || !hasKey)
+                .disabled(draft.description.trimmed.isEmpty || isParsing || !hasKey)
 
+                Text("Review the session and sets below. Suggestions fill blank fields only. Check for missing sets before saving.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 if !hasKey {
                     Text("Manual logging works without a Coach connection.")
                         .font(Theme.FontToken.caption)
@@ -277,71 +304,44 @@ private struct WorkoutEntryForm: View {
             return
         }
 
+        guard !isParsing, !draft.description.trimmed.isEmpty else { return }
+        let original = draft
         isParsing = true
         Task { @MainActor in
+            defer { isParsing = false }
             do {
                 let parsed = try await AIClientFactory.makeDefault()
-                    .parseWorkout(text: freeformText.trimmed)
-                type = parsed.type
-                if let parsedEffort = parsed.perceivedEffort {
-                    effort = min(max(parsedEffort, 1), 10)
-                }
-                draftSets = parsed.sets.map {
-                    DraftSet(name: $0.exerciseName, reps: $0.reps, weight: $0.weightKilograms)
-                }
+                    .parseWorkout(text: original.description.trimmed)
+                try draft.apply(parsed, requestedFor: original)
+            } catch let problem as NellDraftError {
+                parseError = problem.message
             } catch {
                 parseError = AIErrorMessage.describe(error, operation: "workout")
             }
-            isParsing = false
         }
     }
 
     private func addSet() {
-        draftSets.append(
-            DraftSet(name: newExercise.trimmed, reps: newReps, weight: Double(newWeight))
-        )
-        newExercise = ""
-        newReps = 8
-        newWeight = ""
+        do {
+            try draft.addSet()
+            setError = nil
+        } catch {
+            setError = error.localizedDescription
+        }
     }
 
-    private func setLabel(_ set: DraftSet) -> String {
-        if let weight = set.weight {
-            return "\(set.reps) reps @ \(String(format: "%g", weight)) kg"
-        }
-        return "\(set.reps) reps"
+    private func setLabel(_ set: NellWorkoutSetDraft) -> String {
+        let load = set.load.trimmed.isEmpty ? "load not recorded" : "\(set.load.trimmed) kg"
+        return "\(set.reps.trimmed) reps · \(load)"
     }
 
     private func save() {
-        guard !finished, !isParsing, !type.trimmed.isEmpty else { return }
-        let session = WorkoutSession(
-            type: type.trimmed,
-            durationMinutes: Int(duration),
-            perceivedEffort: effort
-        )
-        session.sets = draftSets.enumerated().map { index, draft in
-            ExerciseSet(
-                exerciseName: draft.name,
-                reps: draft.reps,
-                weightKilograms: draft.weight,
-                order: index
-            )
-        }
-        do {
-            try repo.addWorkoutChecked(session)
-            finished = true
+        guard !isParsing else { return }
+        if submission.submit({ try repo.addWorkoutChecked(draft.session()) }) {
+            onSaved()
             dismiss()
-        } catch {
-            saveFailed = true
         }
     }
-}
-
-private struct DraftSet: Identifiable {
-    let id = UUID()
-    var name: String
-    var reps: Int
-    var weight: Double?
 }
 
 #Preview {

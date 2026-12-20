@@ -29,7 +29,7 @@ protocol AIClient {
 
 // MARK: - Intent-level DTOs (provider-agnostic)
 
-struct MealEstimate: Codable, Equatable {
+struct MealEstimate: Codable, Equatable, Sendable {
     var calories: Int
     var proteinGrams: Double
     var carbsGrams: Double
@@ -39,13 +39,14 @@ struct MealEstimate: Codable, Equatable {
     var uncertaintyNote: String?
 }
 
-struct ParsedWorkout: Codable, Equatable {
+struct ParsedWorkout: Codable, Equatable, Sendable {
     var type: String
     var perceivedEffort: Int?
     var sets: [ParsedSet]
+    var durationMinutes: Int?
 }
 
-struct ParsedSet: Codable, Equatable {
+struct ParsedSet: Codable, Equatable, Sendable {
     var exerciseName: String
     var reps: Int
     var weightKilograms: Double?

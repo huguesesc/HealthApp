@@ -28,6 +28,9 @@ enum ActivityEventType: String, Codable, CaseIterable {
     case workoutCompleted
     case sleepLogged
     case checkInCompleted
+    case movementFeedbackLogged
+    // No metric, cycle day, note or other sensitive detail in the shared event stream.
+    case privateEntryLogged
     case screenTimeUnderBudget
     case screenTimeOverride
 }

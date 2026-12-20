@@ -305,8 +305,17 @@ final class ActiveWorkoutStep {
         return (try? JSONDecoder().decode([NellRecordedWorkoutSet].self, from: Data(json.utf8))) ?? []
     }
 
-    func recordConfirmedSet(reps: Int?, weight: Double?) {
-        var records = recordedSets
+    func recordConfirmedSet(reps: Int?, weight: Double?) throws {
+        // A read-only summary can omit unreadable snapshots. A write must
+        // never replace them with a reconstructed set history.
+        var records: [NellRecordedWorkoutSet] = []
+        if let json = completedSetRecordsJSON {
+            do {
+                records = try JSONDecoder().decode([NellRecordedWorkoutSet].self, from: Data(json.utf8))
+            } catch {
+                throw NellDraftError("Earlier sets couldn’t be read. They were kept unchanged. Review this workout before continuing.")
+            }
+        }
         let ordinal = completedSets + 1
         // Preserve any older set count without presenting inferred values as
         // exact. For an old in-progress session only its last actual values
@@ -324,9 +333,8 @@ final class ActiveWorkoutStep {
         records.append(NellRecordedWorkoutSet(
             ordinal: ordinal, reps: reps, weight: weight, individuallyRecorded: true
         ))
-        if let data = try? JSONEncoder().encode(records.sorted { $0.ordinal < $1.ordinal }) {
-            completedSetRecordsJSON = String(decoding: data, as: UTF8.self)
-        }
+        let data = try JSONEncoder().encode(records.sorted { $0.ordinal < $1.ordinal })
+        completedSetRecordsJSON = String(decoding: data, as: UTF8.self)
     }
 
     func timerElapsedSeconds(at date: Date = .now) -> Int {

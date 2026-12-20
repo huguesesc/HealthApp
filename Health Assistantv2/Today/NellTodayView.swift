@@ -100,7 +100,7 @@ struct NellTodayView: View {
                 NellMetricTile(
                     title: "Energy",
                     value: energyValue,
-                    detail: checkInToday == nil ? "Not checked in" : "Self-reported today",
+                    detail: checkInToday?.energy == nil ? "Energy not recorded" : "Self-reported today",
                     systemImage: "bolt.heart",
                     tint: NellPalette.primary
                 )

@@ -19,89 +19,102 @@ struct HealthDataRepository {
 
     // A throwing pre-save hook lets tests fail after staging without replacing
     // SwiftData's real save on the successful path.
-    let beforeWorkoutSave: (@MainActor (ModelContext) throws -> Void)?
+    let beforeCheckedSave: (@MainActor (ModelContext) throws -> Void)?
 
-    init(context: ModelContext, beforeWorkoutSave: (@MainActor (ModelContext) throws -> Void)? = nil) {
+    init(context: ModelContext, beforeCheckedSave: (@MainActor (ModelContext) throws -> Void)? = nil) {
         self.context = context
-        self.beforeWorkoutSave = beforeWorkoutSave
+        self.beforeCheckedSave = beforeCheckedSave
     }
 
     // MARK: - Writes (each also records an ActivityEvent)
 
-    func addMeal(_ meal: Meal) {
-        try? addMealChecked(meal)
-    }
-
-    /// The manual logging form must not claim success until its write succeeds.
-    /// Commit the meal, activity event and its actual day's nutrition summary
-    /// together. Restore only records touched by this action on failure.
-    func addMealChecked(_ meal: Meal) throws {
-        let calendar = Calendar.current
-        let day = calendar.startOfDay(for: meal.timestamp)
-        let priorMeals = try context.fetch(FetchDescriptor<Meal>())
-            .filter { calendar.isDate($0.timestamp, inSameDayAs: day) }
-        let existing = try context.fetch(FetchDescriptor<DailyRollup>())
-            .first { calendar.isDate($0.date, inSameDayAs: day) }
-        let rollup = existing ?? DailyRollup(date: day)
-        let previous = (rollup.mealsLogged, rollup.totalCalories, rollup.summaryText, rollup.modelUsed)
-        let event = ActivityEvent(type: .mealLogged, detail: meal.rawText)
-        context.insert(meal)
-        context.insert(event)
-        if existing == nil { context.insert(rollup) }
-        let dayMeals = priorMeals + [meal]
-        rollup.mealsLogged = dayMeals.count
-        rollup.totalCalories = Self.recordedCalories(dayMeals)
-        rollup.summaryText = nil
-        rollup.modelUsed = nil
-
+    // Never suspend between checking the shared context and saving. SwiftData
+    // saves and rolls back the entire context, including unrelated changes.
+    func checkedWrite<T>(_ stage: () throws -> T) throws -> T {
+        guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
         do {
-            try context.save()
-        } catch {
-            context.delete(event)
-            context.delete(meal)
-            if existing == nil {
-                context.delete(rollup)
-            } else {
-                rollup.mealsLogged = previous.0
-                rollup.totalCalories = previous.1
-                rollup.summaryText = previous.2
-                rollup.modelUsed = previous.3
+            let result = try stage()
+            if context.hasChanges {
+                try beforeCheckedSave?(context)
+                try context.save()
             }
+            return result
+        } catch {
+            if context.hasChanges { context.rollback() }
             throw error
         }
     }
 
-    func addWorkout(_ session: WorkoutSession) {
-        context.insert(session)
-        insertEvent(.workoutCompleted, detail: session.type)
-        persist()
+    func addMealChecked(_ meal: Meal) throws {
+        try checkedWrite {
+            guard meal.modelContext == nil, !meal.rawText.trimmed.isEmpty,
+                  NellMealRepeatDraft.validNutrition(calories: meal.calories,
+                      grams: [meal.proteinGrams, meal.carbsGrams, meal.fatGrams]) else {
+                throw NellDraftError("Review the meal description and nutrition values.")
+            }
+            let meals = try context.fetch(FetchDescriptor<Meal>())
+                .filter { Calendar.current.isDate($0.timestamp, inSameDayAs: meal.timestamp) } + [meal]
+            let rollup = try stageRollup(on: meal.timestamp)
+            rollup.mealsLogged = meals.count
+            rollup.totalCalories = Self.recordedCalories(meals)
+            context.insert(meal)
+            insertEvent(.mealLogged, detail: meal.rawText)
+        }
     }
 
-    /// The caller can distinguish a committed log from a failed save.
     func addWorkoutChecked(_ session: WorkoutSession) throws {
-        try insertChecked(session, event: .workoutCompleted, detail: session.type)
+        try checkedWrite {
+            let proposal = WorkoutProposal(type: session.type, perceivedEffort: session.perceivedEffort,
+                durationMinutes: session.durationMinutes, sets: session.sets.map {
+                    WorkoutSetProposal(exercise: $0.exerciseName, reps: $0.reps, weightKilograms: $0.weightKilograms)
+                })
+            guard session.modelContext == nil, NellCoachProposalValidation.workout(proposal) else {
+                throw NellDraftError("Review the workout type, duration, effort and sets.")
+            }
+            try stageWorkoutRollup(for: session)
+            context.insert(session)
+            insertEvent(.workoutCompleted, detail: session.type)
+        }
     }
 
     func addSleepChecked(_ entry: SleepEntry) throws {
-        try insertChecked(entry, event: .sleepLogged)
+        try checkedWrite {
+            try NellSleepDraft.validate(entry)
+            let rollup = try stageRollup(on: entry.date)
+            let latest = try context.fetch(FetchDescriptor<SleepEntry>(
+                sortBy: [SortDescriptor(\SleepEntry.date, order: .reverse)]
+            )).first { $0.date > entry.date && Calendar.current.isDate($0.date, inSameDayAs: entry.date) } ?? entry
+            rollup.sleepQuality = latest.perceivedQuality
+            rollup.sleepHours = sleepHours(latest)
+            context.insert(entry)
+            insertEvent(.sleepLogged)
+        }
     }
 
     func addCheckInChecked(_ checkIn: DailyCheckIn) throws {
-        try insertChecked(checkIn, event: .checkInCompleted)
+        try checkedWrite {
+            try NellCheckInDraft.validate(checkIn)
+            let rollup = try stageRollup(on: checkIn.date)
+            let latest = try context.fetch(FetchDescriptor<DailyCheckIn>(
+                sortBy: [SortDescriptor(\DailyCheckIn.date, order: .reverse)]
+            )).first { $0.date > checkIn.date && Calendar.current.isDate($0.date, inSameDayAs: checkIn.date) } ?? checkIn
+            rollup.energy = latest.energy
+            rollup.mood = latest.mood
+            context.insert(checkIn)
+            insertEvent(.checkInCompleted)
+        }
     }
 
-    private func insertChecked<Record: PersistentModel>(
-        _ record: Record, event: ActivityEventType, detail: String? = nil
-    ) throws {
-        guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
-        context.insert(record)
-        insertEvent(event, detail: detail)
-        do {
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
-        }
+    // Only invalidate the day's narrative and the fields owned by this write.
+    func stageRollup(on date: Date) throws -> DailyRollup {
+        let day = Calendar.current.startOfDay(for: date)
+        let existing = try context.fetch(FetchDescriptor<DailyRollup>())
+            .first { Calendar.current.isDate($0.date, inSameDayAs: day) }
+        let rollup = existing ?? DailyRollup(date: day)
+        if existing == nil { context.insert(rollup) }
+        rollup.summaryText = nil
+        rollup.modelUsed = nil
+        return rollup
     }
 
     /// Record an event that isn't tied to one of the add* helpers (e.g. a
@@ -164,7 +177,7 @@ struct HealthDataRepository {
         rollup.workoutCompleted = !workouts.isEmpty
         rollup.workoutType = workouts.first?.type
 
-        if let sleep = latestSleep() {
+        if let sleep = latestSleep(), isToday(sleep.date) {
             rollup.sleepQuality = sleep.perceivedQuality
             rollup.sleepHours = sleepHours(sleep)
         }
@@ -240,7 +253,7 @@ struct HealthDataRepository {
             carbsGrams: carbs.isEmpty ? nil : carbs.reduce(0, +),
             fatGrams: fat.isEmpty ? nil : fat.reduce(0, +),
             workoutSummary: workoutsToday().first.map(workoutDescription),
-            sleepSummary: latestSleep().map(sleepDescription),
+            sleepSummary: latestSleep().flatMap { isToday($0.date) ? sleepDescription($0) : nil },
             healthSummary: todayRollup.flatMap(healthDescription),
             checkIn: checkInValues,
             checkInNote: checkInNote,

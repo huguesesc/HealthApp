@@ -147,6 +147,7 @@ final class ChatProposal: Identifiable {
     let id = UUID()
     let kind: Kind
     var status: Status = .pending
+    fileprivate var isSaving = false
 
     init(kind: Kind) {
         self.kind = kind
@@ -557,9 +558,10 @@ final class ChatEngine {
     // MARK: Confirmation
 
     func confirm(_ proposal: ChatProposal) {
-        guard proposal.status == .pending,
+        guard proposal.status == .pending, !proposal.isSaving,
               localDataGeneration == NellLocalDataGeneration.current else { return }
-        var refreshesDailyRollup = false
+        proposal.isSaving = true
+        defer { proposal.isSaving = false }
 
         switch proposal.kind {
         case .meal(let meal):
@@ -581,7 +583,6 @@ final class ChatEngine {
             do {
                 try repo.addMealChecked(record)
                 errorMessage = nil
-                refreshesDailyRollup = true
             } catch {
                 errorMessage = "Could not save this meal. Your proposal is still available to retry."
                 return
@@ -608,7 +609,6 @@ final class ChatEngine {
             do {
                 try repo.addWorkoutChecked(session)
                 errorMessage = nil
-                refreshesDailyRollup = true
             } catch {
                 errorMessage = "Could not save this workout. Your proposal is still available to retry."
                 return
@@ -629,9 +629,6 @@ final class ChatEngine {
         }
 
         proposal.status = .saved
-        if refreshesDailyRollup {
-            repo.refreshTodayRollup()
-        }
     }
 
     private func saveWorkoutPlan(_ draft: WorkoutPlanProposal) throws {
@@ -674,7 +671,7 @@ final class ChatEngine {
     }
 
     func discard(_ proposal: ChatProposal) {
-        guard proposal.status == .pending else { return }
+        guard proposal.status == .pending, !proposal.isSaving else { return }
         proposal.status = .discarded
     }
 

@@ -2,7 +2,6 @@ import SwiftUI
 import SwiftData
 
 struct NellLogSheetView: View {
-    @Environment(\.dismiss) private var dismiss
     @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
 
     @State private var selectedCategory: NellLogCategory?
@@ -14,6 +13,8 @@ struct NellLogSheetView: View {
         selectedCategory == .meal ? $mealText : $workoutText
     }
     @State private var path: [NellLogDestination] = []
+
+    private var hasDescriptions: Bool { !mealText.isEmpty || !workoutText.isEmpty }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -31,15 +32,18 @@ struct NellLogSheetView: View {
                 .padding(NellLayout.screenPadding)
             }
             .background(Theme.GradientToken.grouped)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+            .protectDraft(hasDescriptions, closeTitle: "Done")
+            .navigationDestination(for: NellLogDestination.self) { destination in
+                destination.screen {
+                    switch destination {
+                    case .meal: mealText = ""
+                    case .workout: workoutText = ""
+                    default: break
+                    }
                 }
             }
-            .navigationDestination(for: NellLogDestination.self) { destination in
-                destination.screen
-            }
         }
+        .interactiveDismissDisabled(hasDescriptions || !path.isEmpty)
     }
 
     private var header: some View {
@@ -196,10 +200,13 @@ enum NellLogDestination: Hashable, Sendable {
     case progress
 
     @MainActor @ViewBuilder
-    var screen: some View {
+    var screen: some View { screen(onSaved: {}) }
+
+    @MainActor @ViewBuilder
+    func screen(onSaved: @escaping () -> Void) -> some View {
         switch self {
-        case .meal(let text): MealEntryView(initialText: text)
-        case .workout(let text): WorkoutLogView(initialFreeformText: text)
+        case .meal(let text): MealEntryView(initialText: text, onSaved: onSaved)
+        case .workout(let text): WorkoutLogView(initialFreeformText: text, onSaved: onSaved)
         case .sleep: SleepEntryView()
         case .checkIn: CheckInView()
         case .cycle: NellCycleView()

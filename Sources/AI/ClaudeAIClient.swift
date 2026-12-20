@@ -27,8 +27,10 @@ struct NellProviderAIClient: AIClient {
         let system = """
         You convert a natural-language workout description into structured data. \
         Respond ONLY with a JSON object: {"type":string,"perceivedEffort":int|null,\
-        "sets":[{"exerciseName":string,"reps":int,"weightKilograms":number|null}]}. \
-        Infer reasonable values; use null when genuinely unknown.
+        "durationMinutes":int|null,"sets":[{"exerciseName":string,"reps":int,"weightKilograms":number|null}]}. \
+        Only extract stated facts. Use null for unknown duration, effort or load. \
+        Never invent repetitions. If a set lacks a name or positive rep count, \
+        leave it out and return an empty array if no sets are specified.
         """
         let json = try await sendForJSON(system: system, userText: text, operation: .workout)
         return try decode(ParsedWorkout.self, from: json)

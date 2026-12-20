@@ -494,7 +494,7 @@ struct NellProfileSynchronizationTests {
         var draft = session.draft
         draft.movementNotes = "Replacement"
         let note = try #require(store.repo.allConsiderations().first)
-        store.repo.archiveConsideration(note)
+        try store.repo.archiveConsideration(note)
         #expect(throws: NellOnboardingError.staleDraft) {
             try store.sync.synchronize(session.changes(to: draft), approved: true)
         }

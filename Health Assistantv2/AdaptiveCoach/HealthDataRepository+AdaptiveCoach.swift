@@ -92,24 +92,30 @@ extension HealthDataRepository {
 
     // MARK: User-reported considerations
 
-    func addConsideration(_ consideration: HealthConsideration) {
-        consideration.updatedAt = .now
-        consideration.confirmedByUser = true
-        consideration.sourceRaw = HealthConsiderationSource.userEntered.rawValue
-        context.insert(consideration)
-        persistCoachChanges()
+    func addConsideration(_ consideration: HealthConsideration) throws {
+        try checkedWrite {
+            consideration.updatedAt = .now
+            consideration.confirmedByUser = true
+            consideration.sourceRaw = HealthConsiderationSource.userEntered.rawValue
+            context.insert(consideration)
+            context.insert(ActivityEvent(type: .privateEntryLogged))
+        }
     }
 
-    func considerationDidChange(_ consideration: HealthConsideration) {
-        consideration.updatedAt = .now
-        consideration.confirmedByUser = true
-        persistCoachChanges()
+    func updateConsideration(_ consideration: HealthConsideration, edit: () -> Void) throws {
+        try checkedWrite {
+            guard consideration.modelContext === context else {
+                throw NellDraftError("This consideration is no longer available. Review your saved records.")
+            }
+            edit()
+            consideration.updatedAt = .now
+        }
     }
 
-    func archiveConsideration(_ consideration: HealthConsideration) {
-        consideration.statusRaw = HealthConsiderationStatus.archived.rawValue
-        consideration.updatedAt = .now
-        persistCoachChanges()
+    func archiveConsideration(_ consideration: HealthConsideration) throws {
+        try updateConsideration(consideration) {
+            consideration.statusRaw = HealthConsiderationStatus.archived.rawValue
+        }
     }
 
     func activeConsiderations() -> [HealthConsideration] {
@@ -128,9 +134,12 @@ extension HealthDataRepository {
 
     // MARK: Body metrics
 
-    func addBodyMetric(_ entry: BodyMetricEntry) {
-        context.insert(entry)
-        persistCoachChanges()
+    func addBodyMetricChecked(_ entry: BodyMetricEntry) throws {
+        try checkedWrite {
+            try NellMeasurementDraft.validate(entry)
+            context.insert(entry)
+            context.insert(ActivityEvent(type: .privateEntryLogged))
+        }
     }
 
     func recentBodyMetrics(limit: Int = 90) -> [BodyMetricEntry] {

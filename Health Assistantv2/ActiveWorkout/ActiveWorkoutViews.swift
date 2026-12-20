@@ -164,6 +164,7 @@ struct ActiveWorkoutView: View {
     @State private var showingAbandonConfirmation = false
     @State private var showingMusic = false
     @State private var showingLiveActivitySettings = false
+    @State private var feedbackSaved = false
     @State private var adjustmentStep: ActiveWorkoutStep?
     @State private var previousPerformance: NellExercisePerformanceSession?
     @State private var previousStepID: UUID?
@@ -175,6 +176,9 @@ struct ActiveWorkoutView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     workoutHeader(now: timeline.date)
+                    if feedbackSaved {
+                        Label("Movement feedback saved", systemImage: "checkmark.circle")
+                    }
 
                     if session.status == .completed || session.status == .abandoned {
                         finishedCard(now: timeline.date)
@@ -203,6 +207,7 @@ struct ActiveWorkoutView: View {
                             MovementFeedbackStepSummaryView(stepID: step.id)
 
                             Button {
+                                feedbackSaved = false
                                 adjustmentStep = step
                             } label: {
                                 Label("Adjust", systemImage: "slider.horizontal.3")
@@ -260,7 +265,7 @@ struct ActiveWorkoutView: View {
         }
         .sheet(item: $adjustmentStep) { step in
             NavigationStack {
-                MovementFeedbackEditorView(session: session, step: step)
+                MovementFeedbackEditorView(session: session, step: step) { feedbackSaved = true }
             }
         }
         .confirmationDialog(
@@ -554,6 +559,15 @@ private struct ActiveWorkoutStepCard: View {
     let now: Date
     let previous: NellExercisePerformanceSession?
     @Binding var failure: WorkoutSaveFailure?
+    @State private var setSubmission = NellManualSave()
+    @State private var failedEdit: StepEdit?
+
+    private struct StepEdit: Identifiable {
+        let id = UUID()
+        let stepID: UUID
+        let message: String
+        let apply: @MainActor (ActiveWorkoutStep) -> Void
+    }
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
     private var isInteractive: Bool { session.status == .inProgress }
@@ -569,6 +583,10 @@ private struct ActiveWorkoutStepCard: View {
 
             plannedDetails
 
+            if let failedEdit {
+                Label(failedEdit.message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(NellPalette.destructive)
+            }
             if step.status == .completed || step.status == .skipped {
                 resolvedControls
             } else {
@@ -577,6 +595,17 @@ private struct ActiveWorkoutStepCard: View {
             }
         }
         .card()
+        .alert(item: $failedEdit) { edit in
+            Alert(title: Text("Change wasn’t saved"), message: Text(edit.message),
+                  primaryButton: .default(Text("Retry")) {
+                      guard edit.stepID == step.id else {
+                          failure = WorkoutSaveFailure(WorkoutWriteError.invalidStep)
+                          return
+                      }
+                      editStep(edit.apply)
+                  },
+                  secondaryButton: .destructive(Text("Discard change")))
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Theme.evergreen.opacity(0.22), lineWidth: 1)
@@ -663,36 +692,51 @@ private struct ActiveWorkoutStepCard: View {
             if step.type.supportsReps {
                 previousSetCard
                 Stepper(
-                    "Reps: \(actualRepsBinding.wrappedValue)",
+                    step.actualReps == nil && step.plannedReps == nil
+                        ? "Reps not recorded" : "Reps: \(actualRepsBinding.wrappedValue)",
                     value: actualRepsBinding,
-                    in: 0...200
+                    in: 1...200
                 )
             }
 
             if step.type.supportsLoad {
                 Stepper(
-                    "Weight: \(String(format: "%.1f", actualWeightBinding.wrappedValue)) kg",
+                    step.actualWeightKilograms == nil && step.plannedWeightKilograms == nil
+                        ? "Weight not recorded" : "Weight: \(String(format: "%.1f", actualWeightBinding.wrappedValue)) kg",
                     value: actualWeightBinding,
                     in: 0...500,
                     step: 0.5
                 )
             }
 
+            let ordinal = step.completedSets + 1
             Button {
-                performWorkoutAction($failure) {
+                guard step.completedSets + 1 == ordinal else { return }
+                let saved = setSubmission.submit {
                     _ = try repo.completeActiveWorkoutSet(
                         step,
                         reps: step.actualReps ?? step.plannedReps,
                         weightKilograms: step.actualWeightKilograms ?? step.plannedWeightKilograms
                     )
                 }
+                if saved {
+                    // Ignore a second tap on the same button as it advances to the next set.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        setSubmission = NellManualSave()
+                    }
+                }
             } label: {
                 Label("Complete set", systemImage: "checkmark")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.nellPrimary)
-            .disabled(!isInteractive || step.completedSets >= step.plannedSetCount)
+            .disabled(!isInteractive || setSubmission.blocked || step.completedSets >= step.plannedSetCount)
             .accessibilityIdentifier("active.complete.set")
+            if let message = setSubmission.message {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(NellPalette.destructive)
+            }
 
             if !step.recordedSets.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -738,16 +782,16 @@ private struct ActiveWorkoutStepCard: View {
                             .accessibilityIdentifier("active.previous.set")
                         Spacer()
                         Button("Use values") {
-                            editStep {
-                                if let reps = set.reps { step.actualReps = min(max(reps, 0), 200) }
-                                if step.type.supportsLoad, let weight = set.weight {
-                                    step.actualWeightKilograms = min(max(weight, 0), 500)
+                            editStep { target in
+                                if let reps = set.reps { target.actualReps = reps }
+                                if target.type.supportsLoad, let weight = set.weight {
+                                    target.actualWeightKilograms = weight
                                 }
                             }
                         }
                         .buttonStyle(.bordered)
                         .disabled(!isInteractive || set.individuallyRecorded == false ||
-                                  (set.reps.map { !(0...200).contains($0) } ?? false) ||
+                                  (set.reps.map { !(1...200).contains($0) } ?? false) ||
                                   (set.weight.map { !((0...500).contains($0)) } ?? false))
                     }
                     if set.individuallyRecorded != true {
@@ -807,7 +851,8 @@ private struct ActiveWorkoutStepCard: View {
     private var distanceControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             Stepper(
-                "Actual distance: \(activeDistanceLabel(actualDistanceBinding.wrappedValue))",
+                step.actualDistanceMeters == nil && step.plannedDistanceMeters == nil
+                    ? "Distance not recorded" : "Actual distance: \(activeDistanceLabel(actualDistanceBinding.wrappedValue))",
                 value: actualDistanceBinding,
                 in: 0...200_000,
                 step: distanceIncrement
@@ -847,28 +892,33 @@ private struct ActiveWorkoutStepCard: View {
         }
     }
 
-    private func editStep(_ edit: () -> Void) {
-        performWorkoutAction($failure) { try repo.updateActiveWorkoutStep(step, edit) }
+    private func editStep(_ edit: @escaping @MainActor (ActiveWorkoutStep) -> Void) {
+        do {
+            try repo.updateActiveWorkoutStep(step) { edit(step) }
+            failedEdit = nil
+        } catch {
+            failedEdit = StepEdit(stepID: step.id, message: WorkoutSaveFailure(error).message, apply: edit)
+        }
     }
 
     private var actualRepsBinding: Binding<Int> {
         Binding(
             get: { step.actualReps ?? step.plannedReps ?? 0 },
-            set: { value in editStep { step.actualReps = value } }
+            set: { value in editStep { $0.actualReps = value } }
         )
     }
 
     private var actualWeightBinding: Binding<Double> {
         Binding(
             get: { step.actualWeightKilograms ?? step.plannedWeightKilograms ?? 0 },
-            set: { value in editStep { step.actualWeightKilograms = value } }
+            set: { value in editStep { $0.actualWeightKilograms = value } }
         )
     }
 
     private var actualDistanceBinding: Binding<Double> {
         Binding(
             get: { step.actualDistanceMeters ?? step.plannedDistanceMeters ?? 0 },
-            set: { value in editStep { step.actualDistanceMeters = value } }
+            set: { value in editStep { $0.actualDistanceMeters = value } }
         )
     }
 
@@ -889,12 +939,12 @@ private struct ActiveWorkoutStepCard: View {
 
 // Owned by the sheet. Cancel drops only the draft, and a failed save leaves
 // both fields untouched for a retry.
-struct ActiveWorkoutFinishDraft {
-    var effort: Int
+struct ActiveWorkoutFinishDraft: Equatable {
+    var effort: Int?
     var notes: String
 
     init(session: ActiveWorkoutSession) {
-        effort = session.actualEffort ?? session.targetEffortSnapshot ?? 6
+        effort = session.actualEffort
         notes = session.notes ?? ""
     }
 
@@ -911,7 +961,11 @@ private struct ActiveWorkoutCompletionView: View {
 
     @State private var draft: ActiveWorkoutFinishDraft
     @State private var failure: WorkoutSaveFailure?
+    @State private var submission = NellManualSave()
     @State private var confirmPartial = false
+    @State private var pendingMovement: UUID?
+
+    private var edited: Bool { draft != ActiveWorkoutFinishDraft(session: session) }
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
@@ -939,12 +993,7 @@ private struct ActiveWorkoutCompletionView: View {
                 Section("Unfinished movements") {
                     ForEach(session.unresolvedSteps, id: \.id) { step in
                         Button {
-                            performWorkoutAction($failure) {
-                                guard let index = session.orderedSteps.firstIndex(where: { $0.id == step.id })
-                                else { throw WorkoutWriteError.invalidStep }
-                                try repo.moveActiveWorkout(session, to: index)
-                                dismiss()
-                            }
+                            if edited { pendingMovement = step.id } else { returnToMovement(step.id) }
                         } label: {
                             Label("Go to \(step.order + 1). \(step.title)", systemImage: "arrow.turn.up.left")
                         }
@@ -958,7 +1007,7 @@ private struct ActiveWorkoutCompletionView: View {
             }
 
             Section("How hard was it?") {
-                Stepper("Effort: \(draft.effort)/10", value: $draft.effort, in: 1...10)
+                NellRatingPicker(title: "Effort", value: $draft.effort, maximum: 10)
             }
 
             Section("Notes") {
@@ -969,14 +1018,12 @@ private struct ActiveWorkoutCompletionView: View {
         .navigationTitle("Finish workout")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
             ToolbarItem(placement: .confirmationAction) {
                 Button(session.isPlanResolved ? "Save workout" : "Save partial") {
                     if session.isPlanResolved { save() }
                     else { confirmPartial = true }
                 }
+                .disabled(submission.blocked)
                 .accessibilityIdentifier("active.finish.save")
             }
         }
@@ -986,18 +1033,34 @@ private struct ActiveWorkoutCompletionView: View {
         } message: {
             Text("This ends the session and logs your recorded work. Unfinished movements will stay marked as unfinished.")
         }
+        .confirmationDialog("Discard finish notes and effort to return to this movement?", isPresented: Binding(
+            get: { pendingMovement != nil }, set: { if !$0 { pendingMovement = nil } }
+        ), titleVisibility: .visible, presenting: pendingMovement) { id in
+            Button("Discard changes", role: .destructive) { returnToMovement(id) }
+            Button("Keep editing", role: .cancel) {}
+        }
+        .protectDraft(edited, closeTitle: "Cancel", message: submission.message)
         .alert(item: $failure) { $0.alert }
     }
 
-    private func save() {
+    private func returnToMovement(_ id: UUID) {
         performWorkoutAction($failure) {
+            guard let index = session.orderedSteps.firstIndex(where: { $0.id == id })
+            else { throw WorkoutWriteError.invalidStep }
+            try repo.moveActiveWorkout(session, to: index)
+            dismiss()
+        }
+    }
+
+    private func save() {
+        let saved = submission.submit {
             switch try draft.save(session, using: repo) {
-            case .saved, .alreadySaved:
-                dismiss()
-            case .needsHistoryReview, .abandoned:
+            case .saved: break
+            case .alreadySaved, .needsHistoryReview, .abandoned:
                 throw WorkoutWriteError.staleSession
             }
         }
+        if saved { dismiss() }
     }
 
     private var completedCount: Int {

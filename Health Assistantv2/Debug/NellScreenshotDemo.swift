@@ -242,7 +242,8 @@ enum NellScreenshotDemo {
             plannedWeightKilograms: 14, plannedRestSeconds: 60,
             status: .active, session: session
         )
-        current.recordConfirmedSet(reps: 10, weight: 14)
+        do { try current.recordConfirmedSet(reps: 10, weight: 14) }
+        catch { assertionFailure("Could not encode the synthetic workout set.") }
         current.completedSets = 1
         current.actualReps = 8
         current.actualWeightKilograms = 14

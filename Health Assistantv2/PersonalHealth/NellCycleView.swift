@@ -330,9 +330,16 @@ private struct NellCycleEditor: View {
     @State private var flow: NellCycleFlow
     @State private var symptoms: Set<NellCycleSymptom>
     @State private var note: String
-    @State private var error: String?
+    @State private var submission = NellManualSave()
+    private let original: CycleDayRow?
+
+    private var edited: Bool {
+        flow != (original?.flow ?? .unspecified) || symptoms != (original?.symptoms ?? []) ||
+        note != (original?.note ?? "")
+    }
 
     init(dayKey: String, existing: CycleDayRow?, onSaved: @escaping () -> Void) {
+        original = existing
         self.dayKey = dayKey
         self.onSaved = onSaved
         _flow = State(initialValue: existing?.flow ?? .unspecified)
@@ -371,12 +378,9 @@ private struct NellCycleEditor: View {
                 TextField("Anything you want to remember", text: $note, axis: .vertical)
                     .lineLimit(3...6)
             }
-            if let error {
-                Text(error).foregroundStyle(NellPalette.destructive)
-            }
             Section {
                 Button("Save cycle day", action: save)
-                    .disabled(flow == .unspecified && symptoms.isEmpty && note.trimmed.isEmpty)
+                    .disabled(submission.blocked || !edited || (flow == .unspecified && symptoms.isEmpty && note.trimmed.isEmpty))
                     .accessibilityIdentifier("cycle.save")
             }
         }
@@ -384,19 +388,22 @@ private struct NellCycleEditor: View {
         .background(Theme.GradientToken.grouped)
         .navigationTitle("Cycle day")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-        }
+        .protectDraft(edited, closeTitle: "Cancel", message: submission.message)
     }
 
     private func save() {
-        do {
+        let saved = submission.submit {
             let repo = HealthDataRepository(context: modelContext)
+            let current = try repo.cycleDays().first { $0.dayKey == dayKey }
+            guard current?.id == original?.id, current?.flow == original?.flow,
+                  current?.symptoms == original?.symptoms, current?.note == original?.note else {
+                throw NellDraftError("This day changed. Review the saved entry before replacing it.")
+            }
             try repo.saveCycleDay(dayKey: dayKey, flow: flow, symptoms: symptoms, note: note)
+        }
+        if saved {
             onSaved()
             dismiss()
-        } catch {
-            self.error = "Could not save this day. Your draft is still here."
         }
     }
 }

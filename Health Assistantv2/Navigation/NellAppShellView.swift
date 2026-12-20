@@ -2,6 +2,8 @@ import SwiftUI
 
 struct NellAppShellView: View {
     @Environment(\.modelContext) private var modelContext
+    @State private var drafts = NellOpenDrafts()
+    @State private var pendingTab: NellAppSection?
     @State private var selection: NellAppSection = .today
     @State private var presentedSheet: NellAppSheet?
     @State private var workoutLinkID: UUID?
@@ -26,15 +28,26 @@ struct NellAppShellView: View {
                 }
 
             if !workoutFocused {
-                NellTabBar(selection: $selection) {
+                NellTabBar(selection: Binding(
+                    get: { selection },
+                    set: { tab in
+                        if drafts.hasChanges { pendingTab = tab } else { selection = tab }
+                    }
+                )) {
                     presentedSheet = .log
                 }
             }
         }
+        .confirmationDialog("Discard unsaved changes and switch tabs?", isPresented: Binding(
+            get: { pendingTab != nil }, set: { if !$0 { pendingTab = nil } }
+        ), titleVisibility: .visible, presenting: pendingTab) { tab in
+            Button("Discard changes", role: .destructive) { selection = tab }
+            Button("Keep editing", role: .cancel) {}
+        }
         .tint(NellPalette.primary)
         .onOpenURL { url in
             guard url.scheme?.lowercased() == "nell", url.host == "workout" else { return }
-            presentedSheet = nil
+            guard !drafts.hasChanges, presentedSheet == nil else { return }
             let sessions = HealthDataRepository(context: modelContext).resumableActiveWorkouts()
             if let requested = NellWorkoutLink.sessionID(from: url) {
                 workoutLinkID = sessions.first(where: { $0.id == requested })?.id
@@ -54,6 +67,7 @@ struct NellAppShellView: View {
                     .presentationBackground(Theme.GradientToken.grouped)
             }
         }
+        .environment(\.nellOpenDrafts, drafts)
     }
 
     @ViewBuilder

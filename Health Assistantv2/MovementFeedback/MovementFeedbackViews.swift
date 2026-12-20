@@ -8,18 +8,20 @@ struct MovementFeedbackEditorView: View {
     let session: ActiveWorkoutSession
     let step: ActiveWorkoutStep
 
-    @State private var signalRaw = MovementFeedbackSignal.lessControlled.rawValue
+    var onSaved: () -> Void = {}
+    @State private var signalRaw = ""
     @State private var bodyAreaRaw = ""
     @State private var sideRaw = BodySide.unspecified.rawValue
-    @State private var impactRaw = MovementFeedbackImpact.noticedOnly.rawValue
-    @State private var actionRaw = MovementAdjustmentAction.noChange.rawValue
+    @State private var impactRaw = ""
+    @State private var actionRaw = ""
     @State private var note = ""
-    @State private var failure: WorkoutSaveFailure?
+    @State private var submission = NellManualSave()
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
-    private var signal: MovementFeedbackSignal {
-        MovementFeedbackSignal(rawValue: signalRaw) ?? .other
+    private var edited: Bool {
+        !signalRaw.isEmpty || !impactRaw.isEmpty || !actionRaw.isEmpty || !note.isEmpty ||
+        !bodyAreaRaw.isEmpty || sideRaw != BodySide.unspecified.rawValue
     }
 
     var body: some View {
@@ -38,6 +40,7 @@ struct MovementFeedbackEditorView: View {
 
             Section("How did that feel?") {
                 Picker("Observation", selection: $signalRaw) {
+                    Text("Choose").tag("")
                     ForEach(MovementFeedbackSignal.allCases) { option in
                         Label(option.displayName, systemImage: option.systemImage)
                             .tag(option.rawValue)
@@ -45,13 +48,14 @@ struct MovementFeedbackEditorView: View {
                 }
 
                 Picker("Impact", selection: $impactRaw) {
+                    Text("Choose").tag("")
                     ForEach(MovementFeedbackImpact.allCases) { option in
                         Text(option.displayName).tag(option.rawValue)
                     }
                 }
             }
 
-            if signal.suggestsBodyArea {
+            if MovementFeedbackSignal(rawValue: signalRaw)?.suggestsBodyArea == true || !bodyAreaRaw.isEmpty || sideRaw != BodySide.unspecified.rawValue {
                 Section("Where?") {
                     Picker("Body area", selection: $bodyAreaRaw) {
                         Text("Not specified").tag("")
@@ -70,6 +74,7 @@ struct MovementFeedbackEditorView: View {
 
             Section {
                 Picker("Adjustment", selection: $actionRaw) {
+                    Text("Choose").tag("")
                     ForEach(MovementAdjustmentAction.allCases) { option in
                         Text(option.displayName).tag(option.rawValue)
                     }
@@ -96,14 +101,14 @@ struct MovementFeedbackEditorView: View {
             }
         }
         .navigationTitle("Adjust")
-        .alert(item: $failure) { $0.alert }
+        .protectDraft(edited, closeTitle: "Cancel", message: submission.message)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }
+                Button("Save", action: save)
+                    .disabled(submission.blocked || signalRaw.isEmpty || impactRaw.isEmpty || actionRaw.isEmpty)
+                    .accessibilityHint(actionRaw == MovementAdjustmentAction.skippedStep.rawValue
+                        ? "Saves feedback and skips this movement." : "Saves feedback for this movement.")
             }
         }
     }
@@ -114,24 +119,22 @@ struct MovementFeedbackEditorView: View {
     }
 
     private func save() {
-        let bodyArea = bodyAreaRaw.isEmpty ? nil : HealthBodyArea(rawValue: bodyAreaRaw)
-        let selectedSide = bodyArea == nil ? nil : BodySide(rawValue: sideRaw)
-
-        do {
+        guard let signal = MovementFeedbackSignal(rawValue: signalRaw),
+              let impact = MovementFeedbackImpact(rawValue: impactRaw),
+              let action = MovementAdjustmentAction(rawValue: actionRaw) else { return }
+        let saved = submission.submit {
+            let area = HealthBodyArea(rawValue: bodyAreaRaw)
+            guard area != nil || sideRaw == BodySide.unspecified.rawValue else {
+                throw NellDraftError("Choose a body area for the selected side or leave the side unspecified.")
+            }
             try repo.addMovementFeedback(
-                for: session,
-                step: step,
-                setNumber: setNumber,
-                signal: signal,
-                bodyArea: bodyArea,
-                side: selectedSide,
-                impact: MovementFeedbackImpact(rawValue: impactRaw) ?? .noticedOnly,
-                action: MovementAdjustmentAction(rawValue: actionRaw) ?? .noChange,
-                note: note
+                for: session, step: step, setNumber: setNumber, signal: signal, bodyArea: area,
+                side: area == nil ? nil : BodySide(rawValue: sideRaw), impact: impact, action: action, note: note
             )
+        }
+        if saved {
+            onSaved()
             dismiss()
-        } catch {
-            failure = WorkoutSaveFailure(error)
         }
     }
 }

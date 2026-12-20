@@ -1,39 +1,42 @@
 import SwiftData
 import SwiftUI
 
-/// Manual sleep logging. HealthKit / Apple Watch can populate `SleepEntry`
-/// automatically in a later milestone; the model and this screen don't change.
 struct SleepEntryView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.nellManualEntryOnly) private var manualOnly
     @Query(sort: \SleepEntry.date, order: .reverse) private var entries: [SleepEntry]
-
-    @State private var bedtime = Date()
-    @State private var wakeTime = Date()
-    @State private var quality = 3
-    @State private var naps = ""
-    @State private var tiredness = 3
-
-    @State private var finished = false
-    @State private var saveFailed = false
-
-    private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
+    @State private var draft = NellSleepDraft()
+    @State private var submission = NellManualSave()
 
     var body: some View {
         Form {
-            Section("Last night") {
-                DatePicker("Bedtime", selection: $bedtime)
-                DatePicker("Wake time", selection: $wakeTime)
-                Stepper("Quality: \(quality)/5", value: $quality, in: 1...5)
-                TextField("Nap minutes (optional)", text: $naps)
-                    .keyboardType(.numberPad)
-                Stepper("Tiredness on waking: \(tiredness)/5", value: $tiredness, in: 1...5)
-                Button("Save sleep", action: save)
-                    .disabled(finished)
-                if saveFailed {
-                    Text("Couldn’t save this sleep entry. Your draft is still here. Please try again.")
-                        .foregroundStyle(NellPalette.destructive)
+            if submission.saved {
+                Section {
+                    Label("Sleep saved", systemImage: "checkmark.circle")
+                    Button("Log another sleep entry") {
+                        draft = NellSleepDraft()
+                        submission = NellManualSave()
+                    }
+                }
+            } else {
+                Section {
+                    timeField("Bedtime", date: $draft.bedtime)
+                    timeField("Wake time", date: $draft.wakeTime)
+                } header: {
+                    Text("Sleep times (optional)")
+                } footer: {
+                    Text("Choose both dates for overnight sleep. Without times, ratings and naps are recorded for today.")
+                }
+                Section {
+                    NellRatingPicker(title: "Quality", value: $draft.quality)
+                    TextField("Nap minutes (optional)", text: $draft.naps)
+                        .keyboardType(.numberPad)
+                    NellRatingPicker(title: "Tiredness on waking", value: $draft.tiredness)
+                    Button("Save sleep") {
+                        _ = submission.submit {
+                            try HealthDataRepository(context: modelContext).addSleepChecked(draft.record())
+                        }
+                    }
+                    .disabled(submission.blocked || draft == NellSleepDraft())
                 }
             }
 
@@ -52,38 +55,36 @@ struct SleepEntryView: View {
             }
         }
         .navigationTitle("Sleep")
+        .onChange(of: draft) { submission.clearMessage() }
+        .protectDraft(!submission.saved && draft != NellSleepDraft(), message: submission.message)
+    }
+
+    @ViewBuilder
+    private func timeField(_ title: String, date: Binding<Date?>) -> some View {
+        if let current = date.wrappedValue {
+            DatePicker(title, selection: Binding(
+                get: { date.wrappedValue ?? current },
+                set: { date.wrappedValue = $0 }
+            ), in: ...Date.now)
+            Button("Clear \(title.lowercased())") { date.wrappedValue = nil }
+        } else {
+            Button("Add \(title.lowercased())") {
+                date.wrappedValue = Calendar.current.dateInterval(of: .minute, for: .now)?.start
+            }
+            .accessibilityHint("Adds a date and time you can adjust before saving.")
+        }
     }
 
     private func detail(_ entry: SleepEntry) -> String {
-        var parts: [String] = []
+        var parts = [String]()
         if let quality = entry.perceivedQuality { parts.append("quality \(quality)/5") }
         if let bedtime = entry.bedtime, let wake = entry.wakeTime {
             let hours = wake.timeIntervalSince(bedtime) / 3600
             if hours > 0 { parts.append(String(format: "%.1f h", hours)) }
         }
-        return parts.isEmpty ? "—" : parts.joined(separator: " · ")
-    }
-
-    private func save() {
-        guard !finished else { return }
-        let entry = SleepEntry(
-            date: .now,
-            bedtime: bedtime,
-            wakeTime: wakeTime,
-            perceivedQuality: quality,
-            napMinutes: Int(naps),
-            tiredness: tiredness
-        )
-        do {
-            try repo.addSleepChecked(entry)
-            saveFailed = false
-            if manualOnly {
-                finished = true
-                dismiss()
-            }
-        } catch {
-            saveFailed = true
-        }
+        if let naps = entry.napMinutes { parts.append("naps \(naps) min") }
+        if let tiredness = entry.tiredness { parts.append("tiredness \(tiredness)/5") }
+        return parts.isEmpty ? "No details recorded" : parts.joined(separator: " · ")
     }
 }
 

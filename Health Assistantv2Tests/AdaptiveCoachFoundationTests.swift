@@ -35,7 +35,7 @@ struct AdaptiveCoachFoundationTests {
             category: .previousSurgery,
             userDescription: "Previous surgery and sometimes feels less stable under fatigue."
         )
-        repo.addConsideration(active)
+        try repo.addConsideration(active)
 
         let archived = HealthConsideration(
             title: "Old ankle note",
@@ -45,7 +45,7 @@ struct AdaptiveCoachFoundationTests {
             userDescription: "No longer relevant.",
             status: .archived
         )
-        repo.addConsideration(archived)
+        try repo.addConsideration(archived)
 
         let snapshot = try #require(repo.healthProfileSnapshot())
 
@@ -109,17 +109,17 @@ struct AdaptiveCoachFoundationTests {
         let controller = PersistenceController(inMemory: true)
         let repo = HealthDataRepository(context: controller.container.mainContext)
         let calendar = Calendar(identifier: .gregorian)
-        let latestDate = Date(timeIntervalSince1970: 1_788_739_200)
+        let latestDate = Date.now.addingTimeInterval(-86_400)
         let earlierDate = try #require(calendar.date(byAdding: .day, value: -35, to: latestDate))
 
-        repo.addBodyMetric(
+        try repo.addBodyMetricChecked(
             BodyMetricEntry(
                 timestamp: earlierDate,
                 weightKilograms: 80,
                 heightCentimeters: 180
             )
         )
-        repo.addBodyMetric(
+        try repo.addBodyMetricChecked(
             BodyMetricEntry(
                 timestamp: latestDate,
                 weightKilograms: 78.5,

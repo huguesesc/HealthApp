@@ -249,7 +249,7 @@ extension HealthDataRepository {
         dayKey: String, flow: NellCycleFlow, symptoms: Set<NellCycleSymptom>,
         note: String?, now: Date = .now
     ) throws {
-        guard existingProfile()?.isCycleTrackingEnabled == true else {
+        guard try existingProfileChecked()?.isCycleTrackingEnabled == true else {
             throw NellPersonalHealthError.cycleTrackingDisabled
         }
         guard NellCycleDate.date(for: dayKey) != nil, dayKey <= NellCycleDate.key(for: now) else {
@@ -257,25 +257,18 @@ extension HealthDataRepository {
         }
         let cleaned = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedNote = cleaned?.isEmpty == false ? cleaned : nil
-        if let record = try cycleDays().first(where: { $0.dayKey == dayKey }) {
-            let old = (record.flowRaw, record.symptomValues, record.note, record.updatedAt)
-            record.flowRaw = flow.rawValue
-            record.symptomValues = symptoms.map(\.rawValue).sorted().joined(separator: ",")
-            record.note = normalizedNote
-            record.updatedAt = .now
-            do { try context.save() } catch {
-                record.flowRaw = old.0
-                record.symptomValues = old.1
-                record.note = old.2
-                record.updatedAt = old.3
-                throw error
-            }
-        } else {
-            let record = NellCycleDay(dayKey: dayKey, flow: flow, symptoms: symptoms, note: normalizedNote)
-            context.insert(record)
-            do { try context.save() } catch {
-                context.delete(record)
-                throw error
+        guard flow != .unspecified || !symptoms.isEmpty || normalizedNote != nil else {
+            throw NellDraftError("Choose a flow, symptom or note before saving.")
+        }
+        try checkedWrite {
+            if let record = try cycleDays().first(where: { $0.dayKey == dayKey }) {
+                record.flowRaw = flow.rawValue
+                record.symptomValues = symptoms.map(\.rawValue).sorted().joined(separator: ",")
+                record.note = normalizedNote
+                record.updatedAt = now
+            } else {
+                context.insert(NellCycleDay(dayKey: dayKey, flow: flow, symptoms: symptoms, note: normalizedNote))
+                context.insert(ActivityEvent(type: .privateEntryLogged))
             }
         }
     }

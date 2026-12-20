@@ -76,7 +76,7 @@ enum NellCoachProposalValidation {
               (draft.sets?.count ?? 0) <= 200 else { return false }
         return (draft.sets ?? []).allSatisfy {
             text($0.exercise, max: 200, required: true) &&
-            (0...10_000).contains($0.reps) &&
+            (1...10_000).contains($0.reps) &&
             decimal($0.weightKilograms, 0...2_000)
         }
     }

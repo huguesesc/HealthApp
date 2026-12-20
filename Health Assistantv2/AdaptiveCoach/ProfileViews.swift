@@ -178,6 +178,7 @@ struct HealthConsiderationsView: View {
     private var considerations: [HealthConsideration]
 
     @State private var showingEditor = false
+    @State private var archiveFailed = false
     @State private var editingConsideration: HealthConsideration?
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
@@ -195,8 +196,11 @@ struct HealthConsiderationsView: View {
                     ForEach(active, id: \.id) { item in
                         considerationRow(item)
                             .swipeActions(edge: .trailing) {
-                                Button("Archive") { repo.archiveConsideration(item) }
-                                    .tint(.secondary)
+                                Button("Archive") {
+                                    do { try repo.archiveConsideration(item) }
+                                    catch { archiveFailed = true }
+                                }
+                                .tint(.secondary)
                             }
                     }
                 }
@@ -215,6 +219,9 @@ struct HealthConsiderationsView: View {
             }
         }
         .navigationTitle("Movement considerations")
+        .alert("Couldn’t archive this consideration. Please try again.", isPresented: $archiveFailed) {
+            Button("OK", role: .cancel) {}
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -276,6 +283,8 @@ private struct HealthConsiderationEditorView: View {
     @Environment(\.modelContext) private var modelContext
 
     let consideration: HealthConsideration?
+    @State private var submission = NellManualSave()
+    @State private var edited = false
 
     @State private var title: String
     @State private var bodyAreaRaw: String
@@ -326,6 +335,7 @@ private struct HealthConsiderationEditorView: View {
 
             Section {
                 TextEditor(text: $descriptionText)
+                    .accessibilityLabel("Your description")
                     .frame(minHeight: 100)
             } header: {
                 Text("Your description")
@@ -347,47 +357,47 @@ private struct HealthConsiderationEditorView: View {
         .navigationTitle(consideration == nil ? "Add consideration" : "Edit consideration")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }
-                    .disabled(title.trimmed.isEmpty || descriptionText.trimmed.isEmpty)
+                Button("Save", action: save)
+                    .disabled(submission.blocked || title.trimmed.isEmpty || descriptionText.trimmed.isEmpty)
             }
         }
+        .onChange(of: [title, bodyAreaRaw, sideRaw, categoryRaw, descriptionText, statusRaw, approximateWhen, guidance]) {
+            edited = true
+        }
+        .protectDraft(edited, closeTitle: "Cancel", message: submission.message)
     }
 
     private func save() {
-        let area = HealthBodyArea(rawValue: bodyAreaRaw) ?? .other
-        let side = BodySide(rawValue: sideRaw) ?? .unspecified
-        let category = HealthConsiderationCategory(rawValue: categoryRaw) ?? .custom
-        let status = HealthConsiderationStatus(rawValue: statusRaw) ?? .active
-
-        if let consideration {
-            consideration.title = title.trimmed
-            consideration.bodyAreaRaw = area.rawValue
-            consideration.sideRaw = side.rawValue
-            consideration.categoryRaw = category.rawValue
-            consideration.userDescription = descriptionText.trimmed
-            consideration.statusRaw = status.rawValue
-            consideration.approximateWhen = approximateWhen.nilIfBlank
-            consideration.userGuidance = guidance.nilIfBlank
-            repo.considerationDidChange(consideration)
-        } else {
-            repo.addConsideration(
-                HealthConsideration(
-                    title: title.trimmed,
-                    bodyArea: area,
-                    side: side,
-                    category: category,
-                    userDescription: descriptionText.trimmed,
-                    status: status,
-                    approximateWhen: approximateWhen.nilIfBlank,
-                    userGuidance: guidance.nilIfBlank
+        let saved = submission.submit {
+            if let consideration {
+                try repo.updateConsideration(consideration) {
+                    consideration.confirmedByUser = true
+                    consideration.title = title.trimmed
+                    consideration.bodyAreaRaw = bodyAreaRaw
+                    consideration.sideRaw = sideRaw
+                    consideration.categoryRaw = categoryRaw
+                    consideration.userDescription = descriptionText.trimmed
+                    consideration.statusRaw = statusRaw
+                    consideration.approximateWhen = approximateWhen.nilIfBlank
+                    consideration.userGuidance = guidance.nilIfBlank
+                }
+            } else {
+                try repo.addConsideration(
+                    HealthConsideration(
+                        title: title.trimmed,
+                        bodyArea: HealthBodyArea(rawValue: bodyAreaRaw) ?? .other,
+                        side: BodySide(rawValue: sideRaw) ?? .unspecified,
+                        category: HealthConsiderationCategory(rawValue: categoryRaw) ?? .custom,
+                        userDescription: descriptionText.trimmed,
+                        status: HealthConsiderationStatus(rawValue: statusRaw) ?? .active,
+                        approximateWhen: approximateWhen.nilIfBlank,
+                        userGuidance: guidance.nilIfBlank
+                    )
                 )
-            )
+            }
         }
-        dismiss()
+        if saved { dismiss() }
     }
 }
 
@@ -508,94 +518,50 @@ private struct BodyMetricEditorView: View {
 
     let unitSystem: CoachUnitSystem
 
-    @State private var date = Date.now
-    @State private var weightText = ""
-    @State private var heightText = ""
-    @State private var note = ""
-    @State private var validationMessage: String?
+    @State private var draft = NellMeasurementDraft()
+    @State private var submission = NellManualSave()
 
     private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
 
     var body: some View {
         Form {
             Section("Measurement") {
-                DatePicker("Date", selection: $date, displayedComponents: .date)
+                DatePicker("Date", selection: $draft.date, in: ...Date.now, displayedComponents: .date)
                 TextField(
                     unitSystem == .metric ? "Weight (kg)" : "Weight (lb)",
-                    text: $weightText
+                    text: $draft.weight
                 )
                 .keyboardType(.decimalPad)
 
                 TextField(
                     unitSystem == .metric ? "Height (cm)" : "Height (inches)",
-                    text: $heightText
+                    text: $draft.height
                 )
                 .keyboardType(.decimalPad)
             }
 
             Section {
-                TextField("Optional note", text: $note, axis: .vertical)
+                TextField("Optional note", text: $draft.note, axis: .vertical)
                     .lineLimit(2...4)
             } footer: {
                 Text("Measurements are stored locally. BMI is not stored; it can be derived later if you choose to view it.")
             }
-
-            if let validationMessage {
-                Section {
-                    Text(validationMessage)
-                        .foregroundStyle(Theme.clay)
-                }
-            }
         }
+        .onChange(of: draft) { submission.clearMessage() }
         .navigationTitle("Add measurement")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }
+                Button("Save") {
+                    if submission.submit({ try repo.addBodyMetricChecked(draft.record(units: unitSystem)) }) {
+                        dismiss()
+                    }
+                }
+                .disabled(submission.blocked)
             }
         }
-    }
-
-    private func save() {
-        let parsedWeight = parseNumber(weightText)
-        let parsedHeight = parseNumber(heightText)
-        guard parsedWeight != nil || parsedHeight != nil else {
-            validationMessage = "Enter a weight, a height, or both."
-            return
-        }
-
-        let weightKilograms = parsedWeight.map {
-            unitSystem == .metric ? $0 : $0 / 2.204_622_621_8
-        }
-        let heightCentimeters = parsedHeight.map {
-            unitSystem == .metric ? $0 : $0 * 2.54
-        }
-
-        if let weightKilograms, weightKilograms <= 0 {
-            validationMessage = "Weight must be greater than zero."
-            return
-        }
-        if let heightCentimeters, heightCentimeters <= 0 {
-            validationMessage = "Height must be greater than zero."
-            return
-        }
-
-        repo.addBodyMetric(
-            BodyMetricEntry(
-                timestamp: date,
-                weightKilograms: weightKilograms,
-                heightCentimeters: heightCentimeters,
-                note: note.nilIfBlank
-            )
-        )
-        dismiss()
-    }
-
-    private func parseNumber(_ value: String) -> Double? {
-        Double(value.replacingOccurrences(of: ",", with: ".").trimmed)
+        .protectDraft(!draft.weight.isEmpty || !draft.height.isEmpty || !draft.note.isEmpty ||
+                      !Calendar.current.isDateInToday(draft.date), closeTitle: "Cancel", message: submission.message)
     }
 }
 

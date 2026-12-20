@@ -15,23 +15,6 @@ enum WorkoutWriteError: Error {
 
 @MainActor
 extension HealthDataRepository {
-    // Never suspend between checking the shared context and saving. SwiftData
-    // saves and rolls back the entire context, including unrelated changes.
-    private func writeWorkout<T>(_ stage: () throws -> T) throws -> T {
-        guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
-        do {
-            let result = try stage()
-            if context.hasChanges {
-                try beforeWorkoutSave?(context)
-                try context.save()
-            }
-            return result
-        } catch {
-            if context.hasChanges { context.rollback() }
-            throw error
-        }
-    }
-
     // MARK: - Session lifecycle
 
     func launchActiveWorkout(from plan: WorkoutPlan) throws -> ActiveWorkoutSession? {
@@ -49,7 +32,7 @@ extension HealthDataRepository {
         let planSteps = plan.orderedSteps
         guard !planSteps.isEmpty else { return nil }
 
-        return try writeWorkout {
+        return try checkedWrite {
             try pauseOtherExecutions(except: nil, at: now)
             return stageExecution(from: plan, planSteps: planSteps, at: now)
         }
@@ -192,9 +175,12 @@ extension HealthDataRepository {
         at date: Date = .now
     ) throws -> WorkoutCompletionOutcome {
         if let result = try existingOutcome(for: session) { return result }
-        return try writeWorkout {
+        guard actualEffort.map({ (1...10).contains($0) }) ?? true else {
+            throw NellDraftError("Choose an effort from 1 to 10 or leave it unrecorded.")
+        }
+        return try checkedWrite {
             end(session, as: .completed, at: date)
-            session.actualEffort = actualEffort.map { min(max($0, 1), 10) }
+            session.actualEffort = actualEffort
             let trimmed = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             session.notes = trimmed?.isEmpty == false ? trimmed : nil
 
@@ -218,27 +204,22 @@ extension HealthDataRepository {
 
     /// Update just the workout fields for the completion day. Preserve unrelated
     /// data, including Health imports, and invalidate any outdated daily narrative.
-    private func stageWorkoutRollup(for workout: WorkoutSession) throws {
+    func stageWorkoutRollup(for workout: WorkoutSession) throws {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: workout.date)
-        let existing = try context.fetch(FetchDescriptor<DailyRollup>())
-            .first { calendar.isDate($0.date, inSameDayAs: day) }
         let latest = try context.fetch(FetchDescriptor<WorkoutSession>(
             sortBy: [SortDescriptor(\WorkoutSession.date, order: .reverse)]
         )).first { $0.date > workout.date && calendar.isDate($0.date, inSameDayAs: day) }
-        let rollup = existing ?? DailyRollup(date: day)
-        if existing == nil { context.insert(rollup) }
+        let rollup = try stageRollup(on: day)
         rollup.workoutCompleted = true
         rollup.workoutType = latest?.type ?? workout.type
-        rollup.summaryText = nil
-        rollup.modelUsed = nil
     }
 
     // MARK: - Navigation and step state
 
     private func change(_ session: ActiveWorkoutSession, at date: Date, _ stage: () throws -> Void) throws {
         try requireCurrentExecution(session)
-        try writeWorkout {
+        try checkedWrite {
             try stage()
             session.updatedAt = date
         }
@@ -285,7 +266,7 @@ extension HealthDataRepository {
     }
 
     func updateActiveWorkoutStep(_ step: ActiveWorkoutStep, _ edit: () -> Void) throws {
-        guard let session = editableSession(for: step) else { return }
+        guard let session = editableSession(for: step) else { throw WorkoutWriteError.invalidStep }
         let date = Date.now
         try change(session, at: date) {
             edit()
@@ -307,18 +288,20 @@ extension HealthDataRepository {
         at date: Date = .now
     ) throws -> Bool {
         guard let session = editableSession(for: step), step.completedSets < step.plannedSetCount else { return false }
+        guard reps.map({ (1...10_000).contains($0) }) ?? true,
+              weightKilograms.map({ $0.isFinite && (0...2_000).contains($0) }) ?? true else {
+            throw NellDraftError("Check reps and load before completing the set.")
+        }
         let finished = step.completedSets + 1 == step.plannedSetCount
         try change(session, at: date) {
             stopTimers(session, at: date)
             clearRest(session)
             step.startedAt = step.startedAt ?? date
             step.statusRaw = ActiveWorkoutStepStatus.active.rawValue
-            let confirmedReps = reps.map { max($0, 0) }
-            let confirmedWeight = weightKilograms.flatMap { $0.isFinite ? max($0, 0) : nil }
-            step.recordConfirmedSet(reps: confirmedReps, weight: confirmedWeight)
+            try step.recordConfirmedSet(reps: reps, weight: weightKilograms)
             step.completedSets += 1
-            step.actualReps = confirmedReps
-            step.actualWeightKilograms = confirmedWeight
+            step.actualReps = reps
+            step.actualWeightKilograms = weightKilograms
             step.updatedAt = date
             if finished { resolve(step, in: session, skipped: false, at: date) }
             if session.currentStep != nil, let rest = step.plannedRestSeconds, rest > 0 {
@@ -346,6 +329,7 @@ extension HealthDataRepository {
         let date = Date.now
         try change(session, at: date) {
             context.insert(entry)
+            context.insert(ActivityEvent(type: .movementFeedbackLogged))
             if skip { resolve(step, in: session, skipped: true, at: date) }
         }
     }
@@ -439,7 +423,7 @@ extension HealthDataRepository {
     func recoverActiveWorkout(_ session: ActiveWorkoutSession, at date: Date = .now) throws {
         guard session.isResumable else { return }
         try requireCurrentExecution(session)
-        try writeWorkout {
+        try checkedWrite {
             let current = session.currentStep
             var keep: UUID?
             if session.status == .inProgress {
