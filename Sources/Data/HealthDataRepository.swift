@@ -39,9 +39,8 @@ struct HealthDataRepository {
         context.autosaveEnabled = false
         context.undoManager = undoManager
         undoManager.beginUndoGrouping()
-        var endedGrouping = false
         defer {
-            if !endedGrouping {
+            while undoManager.groupingLevel > 0 {
                 undoManager.endUndoGrouping()
             }
             context.undoManager = previousUndoManager
@@ -51,12 +50,14 @@ struct HealthDataRepository {
             let result = try stage()
             try beforeCheckedSave?(context)
             try context.save()
-            undoManager.endUndoGrouping()
-            endedGrouping = true
+            while undoManager.groupingLevel > 0 {
+                undoManager.endUndoGrouping()
+            }
             return result
         } catch {
-            undoManager.endUndoGrouping()
-            endedGrouping = true
+            while undoManager.groupingLevel > 0 {
+                undoManager.endUndoGrouping()
+            }
             if undoManager.canUndo {
                 undoManager.undoNestedGroup()
             }
