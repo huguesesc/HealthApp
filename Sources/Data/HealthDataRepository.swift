@@ -32,15 +32,35 @@ struct HealthDataRepository {
     // saves and rolls back the entire context, including unrelated changes.
     func checkedWrite<T>(_ stage: () throws -> T) throws -> T {
         guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
+        let autosave = context.autosaveEnabled
+        let previousUndoManager = context.undoManager
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        context.autosaveEnabled = false
+        context.undoManager = undoManager
+        undoManager.beginUndoGrouping()
+        var endedGrouping = false
+        defer {
+            if !endedGrouping {
+                undoManager.endUndoGrouping()
+            }
+            context.undoManager = previousUndoManager
+            context.autosaveEnabled = autosave
+        }
         do {
             let result = try stage()
-            if context.hasChanges {
-                try beforeCheckedSave?(context)
-                try context.save()
-            }
+            try beforeCheckedSave?(context)
+            try context.save()
+            undoManager.endUndoGrouping()
+            endedGrouping = true
             return result
         } catch {
-            if context.hasChanges { context.rollback() }
+            undoManager.endUndoGrouping()
+            endedGrouping = true
+            if undoManager.canUndo {
+                undoManager.undoNestedGroup()
+            }
+            context.rollback()
             throw error
         }
     }
