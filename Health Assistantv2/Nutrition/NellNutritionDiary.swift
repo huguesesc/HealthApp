@@ -1,6 +1,22 @@
 import Foundation
 import SwiftData
 
+/// Nil follows today. A selected historical date keeps its civil components
+/// across midnight and zone changes.
+struct NellDiarySelection {
+    private var chosen: DateComponents?
+
+    mutating func select(_ date: Date, now: Date, calendar: Calendar) {
+        chosen = calendar.isDate(date, inSameDayAs: now) ? nil :
+            calendar.dateComponents([.era, .year, .month, .day, .hour, .minute], from: date)
+    }
+
+    func date(now: Date, calendar: Calendar) -> Date {
+        guard let chosen, let day = calendar.date(from: chosen) else { return now }
+        return min(day, now)
+    }
+}
+
 struct NellMealRepeatDraft {
     let description: String
     let calories: String
@@ -18,8 +34,15 @@ struct NellMealRepeatDraft {
 
     static func gramText(_ value: Double?) -> String {
         guard let value, value.isFinite, value >= 0, value <= 1_000_000 else { return "" }
-        return value.formatted(.number.locale(Locale(identifier: "en_US_POSIX"))
-            .grouping(.never).precision(.fractionLength(0...6)))
+        if value == 0 { return "0" }
+        // Expand scientific notation without rounding a small positive value to 0.
+        let text = String(value)
+        if let exponent = text.firstIndex(of: "e"),
+           let power = Int(text[text.index(after: exponent)...]), power < 0 {
+            let digits = String(text[..<exponent].filter { $0 != "." })
+            return "0." + String(repeating: "0", count: -power - 1) + digits
+        }
+        return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
     }
 
     static func validNutrition(calories: Int?, grams: [Double?]) -> Bool {
@@ -153,10 +176,12 @@ struct NellNutritionDay: Identifiable {
     /// different states. Group once instead of rescanning every day.
     static func lastSeven(samples: [NellNutritionSample], endingOn date: Date, calendar: Calendar = .current) -> [NellNutritionDay] {
         let end = calendar.startOfDay(for: date)
-        let grouped = Dictionary(grouping: samples) { calendar.startOfDay(for: $0.date) }
+        guard let range = calendar.reportingRange(days: 7, endingOn: date) else { return [] }
+        let grouped = Dictionary(grouping: samples.filter { range.contains($0.date) }) { calendar.startOfDay(for: $0.date) }
         return (0..<7).reversed().compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: end) else { return nil }
-            return NellNutritionDay(date: day, samples: grouped[day] ?? [])
+            let start = calendar.startOfDay(for: day)
+            return NellNutritionDay(date: start, samples: grouped[start] ?? [])
         }
     }
 }

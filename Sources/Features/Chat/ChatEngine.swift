@@ -36,6 +36,20 @@ struct MealProposal: Codable, Equatable {
     var fatGrams: Double?
     var confidence: String?
 
+    @MainActor func estimatedMeal() -> Meal {
+        let record = Meal(rawText: description)
+        record.calories = calories
+        record.proteinGrams = proteinGrams
+        record.carbsGrams = carbsGrams
+        record.fatGrams = fatGrams
+        let qualifier = confidence.map { " The assistant rated its confidence as \($0)." } ?? ""
+        record.uncertaintyNote = "AI estimate based on the meal description." + qualifier
+        if let items, !items.isEmpty, let data = try? JSONEncoder().encode(items) {
+            record.itemBreakdownJSON = String(decoding: data, as: UTF8.self)
+        }
+        return record
+    }
+
     enum CodingKeys: String, CodingKey {
         case description
         case items
@@ -449,14 +463,14 @@ final class ChatEngine {
             }
             let snapshots = repo.recentRollupSnapshots(days: input.days ?? 14)
             return snapshots.isEmpty
-                ? "No history yet — the user hasn't logged anything on previous days."
-                : encodeJSON(snapshots, failure: "recent summaries")
+                ? "No records in the requested calendar days."
+                : encodeJSON(snapshots, failure: "recent summaries", localDates: true)
 
         case "get_health_profile":
             guard let snapshot = repo.healthProfileSnapshot() else {
                 return "The user has not set up their health and training profile yet."
             }
-            return encodeJSON(snapshot, failure: "health profile")
+            return encodeJSON(snapshot, failure: "health profile", localDates: true)
 
         case "get_workout_locations":
             let snapshots = repo.workoutLocationSnapshots()
@@ -544,9 +558,9 @@ final class ChatEngine {
         }
     }
 
-    private func encodeJSON<T: Encodable>(_ value: T, failure label: String) -> String {
+    private func encodeJSON<T: Encodable>(_ value: T, failure label: String, localDates: Bool = false) -> String {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = localDates ? .formatted(repo.calendar.reportingDateFormatter) : .iso8601
         encoder.outputFormatting = [.sortedKeys]
         guard let encoded = try? encoder.encode(value),
               let json = String(data: encoded, encoding: .utf8) else {
@@ -569,17 +583,7 @@ final class ChatEngine {
                 errorMessage = "This meal draft contains invalid nutrition values. Please enter or estimate it again."
                 return
             }
-            let record = Meal(rawText: meal.description)
-            record.calories = meal.calories
-            record.proteinGrams = meal.proteinGrams
-            record.carbsGrams = meal.carbsGrams
-            record.fatGrams = meal.fatGrams
-            record.confidence = Self.confidenceValue(meal.confidence)
-            record.uncertaintyNote = "Estimated by the assistant from: \"\(meal.description)\""
-            if let items = meal.items, !items.isEmpty,
-               let data = try? JSONEncoder().encode(items) {
-                record.itemBreakdownJSON = String(decoding: data, as: UTF8.self)
-            }
+            let record = meal.estimatedMeal()
             do {
                 try repo.addMealChecked(record)
                 errorMessage = nil
@@ -695,17 +699,6 @@ final class ChatEngine {
         return value
     }
 
-    private static func confidenceValue(_ label: String?) -> Double? {
-        switch label {
-        case "low": return 0.25
-        case "medium": return 0.55
-        case "high": return 0.85
-        default: return nil
-        }
-    }
-
-    // MARK: Errors
-
     // MARK: Prompt & tools
 
     static let systemPrompt = """
@@ -715,7 +708,8 @@ final class ChatEngine {
 
     When the user describes food they ate, call propose_meal. Always fill the `items` \
     array with your per-food portion assumptions (grams and per-item macros) so the \
-    user can verify your guesses, plus estimated totals and a confidence level. Prefer \
+    user can verify your guesses, plus estimated totals and low, medium or high confidence. \
+    Omit unknown quantities and macros. Only report zero when supported. Prefer \
     explicitly stated weights and distinguish raw from cooked food, serving size, oil, \
     sauces, and drinks. Ask a short portion clarification when ambiguity materially \
     changes the estimate, or clearly label assumed amounts in the draft. When \
@@ -876,7 +870,7 @@ final class ChatEngine {
         ),
         ChatToolDef(
             name: "get_recent_summaries",
-            description: "Fetch compact daily summaries for recent days as JSON.",
+            description: "Fetch recorded days within the last N local calendar days including today. Missing days have no records.",
             inputSchemaJSON: """
             {
               "type": "object",

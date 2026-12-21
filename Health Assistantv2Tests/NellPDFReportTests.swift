@@ -133,4 +133,33 @@ struct NellPDFReportTests {
         let doc = try #require(PDFDocument(data: NellPDFReports.render(report)))
         #expect(doc.string?.contains("No movements saved") == true)
     }
+
+    @Test func reportsSharePartialCoverageAndExcludeReconstructedLoads() throws {
+        let container = PersistenceController(inMemory: true).container
+        let context = ModelContext(container)
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        let reconstructed = ExerciseSet(exerciseName: "Plan", reps: 20, weightKilograms: 100)
+        reconstructed.individuallyRecorded = false
+        let legacy = ExerciseSet(exerciseName: "Manual", reps: 3, weightKilograms: 5)
+        let unknown = ExerciseSet(exerciseName: "Missing", reps: 6)
+        context.insert(WorkoutSession(date: day, type: "Plan", durationMinutes: -3, sets: [reconstructed]))
+        context.insert(WorkoutSession(date: day, type: "Mixed", durationMinutes: 10, sets: [legacy, unknown]))
+        let meal = Meal(timestamp: day, rawText: "Sample")
+        meal.proteinGrams = 0.125
+        meal.carbsGrams = 0
+        context.insert(meal)
+        try context.save()
+        let training = try NellPDFReports.snapshot(kind: .training, period: .week, endingOn: day,
+                                                  context: context, calendar: calendar())
+        let overview = try #require(training.blocks.first?.detail)
+        #expect(overview.contains("Volume 15 kg") && overview.contains("1 of 2 eligible sets"))
+        #expect(overview.contains("1 reconstructed excluded") && overview.contains("2 manual or legacy"))
+        #expect(overview.contains("10 min") && overview.contains("1 of 2 workouts"))
+        #expect(training.blocks.contains { $0.detail.contains("Volume —") })
+        let nutrition = try NellPDFReports.snapshot(kind: .nutrition, period: .week, endingOn: day,
+                                                   context: context, calendar: calendar())
+        let totals = try #require(nutrition.blocks.first?.detail)
+        #expect(totals.contains(NellMeasurementFormat.value(0.125, unit: "g")))
+        #expect(totals.contains("Carbohydrates: 0 g") && totals.contains("Fat: Not recorded"))
+    }
 }

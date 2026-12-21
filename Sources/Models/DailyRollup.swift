@@ -1,12 +1,9 @@
 import Foundation
 import SwiftData
 
-/// A compact, structured per-day summary. This is the "cheap history" layer: the
-/// central assistant and trend views read these small records over weeks instead of
-/// re-reading thousands of raw rows, which keeps AI token cost low.
-///
-/// One row per calendar day (the repository normalises `date` to start-of-day and
-/// upserts). `summaryText` optionally holds the AI-generated daily summary.
+/// A cache keyed by the absolute start of a local day. Raw records are
+/// regrouped when the local calendar changes. Imported aggregates stay
+/// attached to their original key because there are no samples to regroup.
 @Model
 final class DailyRollup {
     /// Start-of-day for the day this rollup covers.
@@ -41,6 +38,11 @@ final class DailyRollup {
     var summaryText: String?
     /// The model that produced `summaryText`, for traceability.
     var modelUsed: String?
+
+    func invalidateSummary() {
+        summaryText = nil
+        modelUsed = nil
+    }
 
     init(
         date: Date,

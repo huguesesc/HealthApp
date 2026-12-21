@@ -13,7 +13,7 @@ final class Meal {
     var proteinGrams: Double?
     var carbsGrams: Double?
     var fatGrams: Double?
-    /// 0.0–1.0 rough confidence reported by the model.
+    /// Legacy uncalibrated value retained for export. New estimates use a note.
     var confidence: Double?
     /// Free-text caveat, e.g. portion-size uncertainty.
     var uncertaintyNote: String?

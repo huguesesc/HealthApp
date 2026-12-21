@@ -3,11 +3,12 @@ import SwiftUI
 
 /// Home screen. The assistant is the front door; below it, today's status across
 /// modules, the streak, the AI daily summary, and entry points into every module.
-/// Reads are live via `@Query`; the rollup is refreshed through the repository on
-/// appear.
+/// Reads are live via @Query. Only explicitly generated summaries are saved.
 struct DashboardView: View {
     @Environment(\.modelContext) private var modelContext
 
+    @State private var reference = Date.now
+    @Query(sort: \DailyCheckIn.date, order: .reverse) private var checkIns: [DailyCheckIn]
     @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
     @Query(sort: \WorkoutSession.date, order: .reverse) private var workouts: [WorkoutSession]
     @Query(sort: \SleepEntry.date, order: .reverse) private var sleeps: [SleepEntry]
@@ -57,7 +58,7 @@ struct DashboardView: View {
                 }
             }
         }
-        .onAppear { repo.refreshTodayRollup() }
+        .refreshCalendarDate($reference)
     }
 
     // MARK: - Sections
@@ -136,7 +137,7 @@ struct DashboardView: View {
                 color: Theme.moss
             )
             statTile(
-                value: workoutsToday.isEmpty ? "—" : workoutsToday.first!.type,
+                value: workoutsToday.first?.type ?? "—",
                 label: "workout",
                 detail: nil,
                 icon: "figure.run",
@@ -208,7 +209,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(streakText)
                     .font(.subheadline.weight(.semibold))
-                Text("Log anything today to keep it going.")
+                Text("Counts consecutive days logging the same kind of activity.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -223,10 +224,10 @@ struct DashboardView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.moss)
 
-            Text(rollups.first?.summaryText
+            Text(today.currentSummary
                  ?? "No summary yet — generate one from today's meals, workout, sleep and check-in.")
                 .font(.subheadline)
-                .foregroundStyle(rollups.first?.summaryText == nil ? .secondary : .primary)
+                .foregroundStyle(today.currentSummary == nil ? .secondary : .primary)
 
             if let errorMessage {
                 Text(errorMessage)
@@ -243,7 +244,7 @@ struct DashboardView: View {
                         Text("Generating…")
                     }
                 } else {
-                    Label(rollups.first?.summaryText == nil ? "Generate summary" : "Regenerate",
+                    Label(today.currentSummary == nil ? "Generate summary" : "Regenerate",
                           systemImage: "sparkles")
                 }
             }
@@ -310,22 +311,15 @@ struct DashboardView: View {
         }
     }
 
-    private var mealsToday: [Meal] {
-        meals.filter { Calendar.current.isDateInToday($0.timestamp) }
+    private var today: NellDailyRollupBuilder {
+        NellDailyRollupBuilder(on: reference, calendar: .current, meals: meals,
+            workouts: workouts, sleeps: sleeps, checkIns: checkIns, rollups: rollups)
     }
 
-    private var caloriesToday: Int? {
-        let calories = mealsToday.compactMap(\.calories)
-        return calories.isEmpty ? nil : calories.reduce(0, +)
-    }
-
-    private var workoutsToday: [WorkoutSession] {
-        workouts.filter { Calendar.current.isDateInToday($0.date) }
-    }
-
-    private var todayRollup: DailyRollup? {
-        rollups.first { Calendar.current.isDateInToday($0.date) }
-    }
+    private var mealsToday: [Meal] { today.meals }
+    private var caloriesToday: Int? { NellDailyRollupBuilder.recordedCalories(mealsToday) }
+    private var workoutsToday: [WorkoutSession] { today.workouts }
+    private var todayRollup: DailyRollup? { today.stored }
 
     private var healthParts: [String] {
         guard let rollup = todayRollup else { return [] }
@@ -344,11 +338,8 @@ struct DashboardView: View {
     }
 
     private var lastSleepValue: String {
-        guard let sleep = sleeps.first else { return "—" }
-        if let bedtime = sleep.bedtime, let wake = sleep.wakeTime {
-            let hours = wake.timeIntervalSince(bedtime) / 3600
-            if hours > 0 { return String(format: "%.1f h", hours) }
-        }
+        guard let sleep = today.sleep else { return "—" }
+        if let hours = sleep.recordedHours { return String(format: "%.1f h", hours) }
         if let quality = sleep.perceivedQuality { return "\(quality)/5" }
         return "logged"
     }
@@ -356,9 +347,9 @@ struct DashboardView: View {
     private var streakText: String {
         let streak = rewards.headlineStreak(in: events)
         switch streak {
-        case 0: return "No streak yet"
-        case 1: return "1 day streak"
-        default: return "\(streak) day streak"
+        case 0: return "No logging streak yet"
+        case 1: return "1 day logging streak"
+        default: return "\(streak) day logging streak"
         }
     }
 
@@ -383,7 +374,7 @@ struct DashboardView: View {
                 let context = repo.todayContext()
                 let result = try await AIClientFactory.makeDefault().summarizeDay(context)
                 guard generation == NellLocalDataGeneration.current else { return }
-                repo.saveTodaySummary(result)
+                repo.saveTodaySummary(result, for: context)
             } catch {
                 errorMessage = Self.describe(error)
             }

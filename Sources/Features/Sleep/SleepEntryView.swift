@@ -19,12 +19,18 @@ struct SleepEntryView: View {
                 }
             } else {
                 Section {
+                    if draft.wakeTime == nil {
+                        DatePicker("Sleep date", selection: Binding(
+                            get: { draft.ratingDate ?? .now },
+                            set: { draft.ratingDate = min($0, .now) }
+                        ), in: ...Date.now, displayedComponents: .date)
+                    }
                     timeField("Bedtime", date: $draft.bedtime)
                     timeField("Wake time", date: $draft.wakeTime)
                 } header: {
                     Text("Sleep times (optional)")
                 } footer: {
-                    Text("Choose both dates for overnight sleep. Without times, ratings and naps are recorded for today.")
+                    Text("Sleep counts on the date you wake up. Adjust the wake date and time above, or choose a sleep date for ratings and naps alone.")
                 }
                 Section {
                     NellRatingPicker(title: "Quality", value: $draft.quality)
@@ -44,9 +50,9 @@ struct SleepEntryView: View {
                 if entries.isEmpty {
                     Text("No sleep logged yet.").foregroundStyle(.secondary)
                 }
-                ForEach(entries) { entry in
+                ForEach(entries.sorted { $0.reportingDate > $1.reportingDate }) { entry in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.date, style: .date)
+                        Text(entry.reportingDate, style: .date)
                         Text(detail(entry))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -69,7 +75,7 @@ struct SleepEntryView: View {
             Button("Clear \(title.lowercased())") { date.wrappedValue = nil }
         } else {
             Button("Add \(title.lowercased())") {
-                date.wrappedValue = Calendar.current.dateInterval(of: .minute, for: .now)?.start
+                date.wrappedValue = Calendar.current.dateInterval(of: .minute, for: draft.ratingDate ?? .now)?.start
             }
             .accessibilityHint("Adds a date and time you can adjust before saving.")
         }
@@ -78,10 +84,7 @@ struct SleepEntryView: View {
     private func detail(_ entry: SleepEntry) -> String {
         var parts = [String]()
         if let quality = entry.perceivedQuality { parts.append("quality \(quality)/5") }
-        if let bedtime = entry.bedtime, let wake = entry.wakeTime {
-            let hours = wake.timeIntervalSince(bedtime) / 3600
-            if hours > 0 { parts.append(String(format: "%.1f h", hours)) }
-        }
+        if let hours = entry.recordedHours { parts.append(String(format: "%.1f h", hours)) }
         if let naps = entry.napMinutes { parts.append("naps \(naps) min") }
         if let tiredness = entry.tiredness { parts.append("tiredness \(tiredness)/5") }
         return parts.isEmpty ? "No details recorded" : parts.joined(separator: " · ")

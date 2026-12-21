@@ -791,14 +791,13 @@ private struct ActiveWorkoutStepCard: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(!isInteractive || set.individuallyRecorded == false ||
+                                  (set.reps == nil && set.weight == nil) ||
                                   (set.reps.map { !(1...200).contains($0) } ?? false) ||
                                   (set.weight.map { !((0...500).contains($0)) } ?? false))
                     }
-                    if set.individuallyRecorded != true {
-                        Text("Older record — individual set accuracy is not confirmed.")
-                            .font(Theme.FontToken.caption)
-                            .foregroundStyle(NellPalette.textSecondary)
-                    }
+                    Text(set.provenance)
+                        .font(Theme.FontToken.caption)
+                        .foregroundStyle(NellPalette.textSecondary)
                 } else {
                     Text("No recorded value for set \(ordinal).")
                         .font(Theme.FontToken.caption)

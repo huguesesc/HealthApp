@@ -109,7 +109,7 @@ struct AdaptiveCoachFoundationTests {
         #expect(snapshots.map(\.name) == ["Home"])
     }
 
-    @Test func bodyMetricTrendUsesLatestEntryAndThirtyDayComparison() throws {
+    @Test func bodyMetricTrendUsesLatestEntryAndDatedComparison() throws {
         let controller = PersistenceController(inMemory: true)
         let repo = HealthDataRepository(context: controller.container.mainContext)
         let calendar = Calendar(identifier: .gregorian)
@@ -135,6 +135,24 @@ struct AdaptiveCoachFoundationTests {
 
         #expect(trend.latestDate == latestDate)
         #expect(trend.latestWeightKilograms == 78.5)
-        #expect(trend.weightChangeKilograms30Days == -1.5)
+        #expect(trend.latestWeightDate == latestDate && trend.comparisonWeightDate == earlierDate)
+        #expect(trend.weightChangeKilograms == -1.5)
+    }
+
+    @Test func heightOnlyEntryKeepsLatestWeightAndActualOldComparisonDate() throws {
+        let c = Calendar(identifier: .gregorian)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let prior = try #require(c.date(byAdding: .day, value: -120, to: date))
+        let height = date.addingTimeInterval(100)
+        let entries = [BodyMetricEntry(timestamp: prior, weightKilograms: 80),
+                       BodyMetricEntry(timestamp: date, weightKilograms: 78),
+                       BodyMetricEntry(timestamp: height, heightCentimeters: 172),
+                       BodyMetricEntry(timestamp: height, weightKilograms: .nan)]
+        let trend = try #require(BodyMetricTrendSnapshot.trend(entries: entries, calendar: c))
+        #expect(trend.latestWeightDate == date && trend.latestHeightDate == height)
+        #expect(trend.latestWeightKilograms == 78 && trend.latestHeightCentimeters == 172)
+        #expect(trend.comparisonWeightDate == prior && trend.weightChangeKilograms == -2)
+        let encoded = String(decoding: try JSONEncoder().encode(trend), as: UTF8.self)
+        #expect(encoded.contains("comparisonWeightDate") && !encoded.contains("weightChangeKilograms30Days"))
     }
 }

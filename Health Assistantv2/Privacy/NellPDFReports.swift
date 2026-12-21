@@ -55,10 +55,10 @@ enum NellPDFReports {
                          endingOn date: Date = .now, includeDescriptions: Bool = false,
                          context: ModelContext, calendar: Calendar = .current) throws -> NellPDFReportSnapshot {
         let last = calendar.startOfDay(for: date)
-        guard let start = calendar.date(byAdding: .day, value: 1 - period.rawValue, to: last),
-              let end = calendar.date(byAdding: .day, value: 1, to: last), start < end else {
+        guard let range = calendar.reportingRange(days: period.rawValue, endingOn: date) else {
             throw NellPDFReportError.invalidRange
         }
+        let start = range.lowerBound, end = range.upperBound
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
@@ -105,29 +105,35 @@ enum NellPDFReports {
             let workouts = try context.fetch(query)
             guard workouts.count <= recordLimit else { throw NellPDFReportError.tooManyRecords }
             var count = workouts.count
-            var setCount = 0
-            var verified = 0
             var blocks: [NellPDFReportBlock] = []
             for workout in workouts {
                 let sets = workout.sets.sorted { $0.order < $1.order }
                 count += sets.count
                 guard count <= recordLimit else { throw NellPDFReportError.tooManyRecords }
-                setCount += sets.count
-                verified += sets.filter { $0.individuallyRecorded == true }.count
+                let summary = NellWorkoutSummary([workout])
                 let name = includeDescriptions ? " · " + safeText(workout.type, limit: 90) : ""
-                let duration = workout.durationMinutes.flatMap { (0...10_080).contains($0) ? "\($0) min" : nil } ?? "Duration not recorded"
-                let effort = workout.perceivedEffort.flatMap { (1...10).contains($0) ? "\($0)/10 effort" : nil } ?? "Effort not recorded"
-                blocks.append(.init(title: formatter.string(from: workout.date) + name, detail: "\(duration) · \(effort) · \(sets.count) saved sets"))
+                let duration = summary.duration.map { "\($0) min" } ?? "Duration not recorded"
+                let effort = NellWorkoutSummary.effort(workout).map { "\($0)/10 effort" } ?? "Effort not recorded"
+                let detail = "\(duration) · \(effort) · \(sets.count) saved sets\n" +
+                    "Volume \(summary.sets.volumeLabel) · \(summary.sets.coverage)"
+                blocks.append(.init(title: formatter.string(from: workout.date) + name, detail: detail))
                 for (index, set) in sets.enumerated() {
-                    let reps = (0...1_000_000).contains(set.reps) ? "\(set.reps) reps" : "Reps unavailable"
-                    let load = set.weightKilograms.flatMap { $0.isFinite && (0...1_000_000).contains($0) ? "\($0.formatted(.number.precision(.fractionLength(0...2)))) kg" : nil } ?? "Load not recorded"
-                    let provenance = set.individuallyRecorded == true ? "Individually confirmed" :
-                        (set.individuallyRecorded == false ? "Reconstructed" : "Manual or legacy; provenance unknown")
+                    let row = NellHistoricalSet(set, ordinal: index + 1)
+                    let reps = row.reps.map { "\($0) reps" } ?? "Reps unavailable"
+                    let load = NellMeasurementFormat.value(row.weight, unit: "kg", missing: "Load not recorded")
                     let exercise = includeDescriptions ? " · " + safeText(set.exerciseName, limit: 120) : ""
-                    blocks.append(.init(title: "Set \(index + 1)" + exercise, detail: "\(reps) · \(load) · \(provenance)"))
+                    blocks.append(.init(title: "Set \(index + 1)" + exercise, detail: "\(reps) · \(load) · \(row.provenance)"))
                 }
             }
-            blocks.insert(.init(title: "Period overview", detail: "\(workouts.count) completed workout logs · \(setCount) saved sets · \(verified) individually confirmed sets.\nActive and unfinished sessions, training plans and movement feedback are not included."), at: 0)
+            let summary = NellWorkoutSummary(workouts)
+            let overview = [
+                "\(summary.count) completed workout logs",
+                "Sets · \(summary.sets.breakdown)",
+                "Duration \(summary.durationLabel) · \(summary.durationCoverage)",
+                "Volume \(summary.sets.volumeLabel) · \(summary.sets.coverage)",
+                "Volume includes individual and manual or legacy sets only."
+            ]
+            blocks.insert(.init(title: "Period overview", detail: overview.joined(separator: "\n")), at: 0)
             if workouts.isEmpty {
                 blocks.append(.init(title: "No workouts recorded", detail: "No completed workout logs were found for these dates."))
             }
@@ -194,7 +200,7 @@ enum NellPDFReports {
 
     private static func metrics(_ day: NellNutritionDay) -> String {
         func line(_ name: String, _ metric: NellNutritionMetric, _ unit: String) -> String {
-            let number = metric.total.map { $0.formatted(.number.precision(.fractionLength(0...1))) + " " + unit } ?? "Not recorded"
+            let number = metric.formatted(unit: unit, missing: "Not recorded")
             return "\(name): \(number) · \(metric.coverageLabel)"
         }
         return [line("Calories", day.calories, "kcal"), line("Protein", day.protein, "g"),

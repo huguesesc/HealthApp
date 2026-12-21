@@ -54,7 +54,7 @@ struct NellExerciseHistoryView: View {
                             .frame(height: 190)
                             .accessibilityLabel("Recorded \(metric.rawValue.lowercased()) over time")
                         }
-                        Text("Each point is one saved workout. Volume is the sum of recorded load × reps, excluding sets without load and known reconstructed values. Older records may not reflect each individual set accurately.")
+                        Text("Each point represents one workout. Individual and manual or legacy sets count. Reconstructed sets are excluded. Load and reps show the highest recorded value. Volume sums sets with both load and reps.")
                             .font(Theme.FontToken.caption)
                             .foregroundStyle(NellPalette.textSecondary)
                     }
@@ -68,6 +68,8 @@ struct NellExerciseHistoryView: View {
                             Text(session.date, format: .dateTime.month(.wide).day().year())
                                 .font(Theme.FontToken.caption)
                                 .foregroundStyle(NellPalette.textSecondary)
+                            Text("Volume \(session.summary.volumeLabel) · \(session.summary.coverage)")
+                                .font(Theme.FontToken.caption)
                             ForEach(session.sets) { set in
                                 HStack {
                                     Text("Set \(set.ordinal)")
@@ -75,11 +77,9 @@ struct NellExerciseHistoryView: View {
                                     Text(NellExercisePerformance.setLabel(reps: set.reps, weight: set.weight))
                                 }
                                 .font(Theme.FontToken.secondaryBody)
-                                if set.individuallyRecorded != true {
-                                    Text(set.individuallyRecorded == false ? "Reconstructed values — excluded from charts" : "Legacy record — set accuracy unverified")
-                                        .font(Theme.FontToken.caption)
-                                        .foregroundStyle(NellPalette.textSecondary)
-                                }
+                                Text(set.provenance)
+                                    .font(Theme.FontToken.caption)
+                                    .foregroundStyle(NellPalette.textSecondary)
                             }
                         }
                     }

@@ -6,9 +6,19 @@ struct NellNutritionView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
     @State private var showingMealEntry = false
-    @State private var selectedDate = Date.now
+    @State private var reference = Date.now
+    @State private var selection = NellDiarySelection()
 
-    private var isToday: Bool { Calendar.current.isDateInToday(selectedDate) }
+    private var selectedDate: Date {
+        get { selection.date(now: reference, calendar: .current) }
+        nonmutating set { selection.select(newValue, now: reference, calendar: .current) }
+    }
+
+    private var dayRange: Range<Date> {
+        Calendar.current.reportingRange(endingOn: selectedDate) ?? (selectedDate..<selectedDate)
+    }
+
+    private var isToday: Bool { Calendar.current.isDate(selectedDate, inSameDayAs: reference) }
     private var targets: NellNutritionTargets { profiles.first?.nutritionTargets ?? NellNutritionTargets() }
 
     var body: some View {
@@ -39,6 +49,7 @@ struct NellNutritionView: View {
                 NellSettingsLogoButton()
             }
         }
+        .refreshCalendarDate($reference)
         .sheet(isPresented: $showingMealEntry) {
             NavigationStack { MealEntryView(initialDate: isToday ? .now : selectedDate) }
         }
@@ -83,7 +94,9 @@ struct NellNutritionView: View {
                     }
                     .accessibilityLabel("Previous day")
                     Spacer()
-                    DatePicker("Diary date", selection: $selectedDate, in: ...Date.now, displayedComponents: .date)
+                    DatePicker("Diary date", selection: Binding(
+                        get: { selectedDate }, set: { selectedDate = $0 }
+                    ), in: ...Date.now, displayedComponents: .date)
                         .labelsHidden()
                         .accessibilityIdentifier("nutrition.date")
                     Spacer()
@@ -180,7 +193,8 @@ struct NellNutritionView: View {
 
     @ViewBuilder
     private var recentHistory: some View {
-        let earlier = meals.filter { !Calendar.current.isDate($0.timestamp, inSameDayAs: selectedDate) }
+        let range = dayRange
+        let earlier = meals.filter { !range.contains($0.timestamp) }
         NellSectionHeader(title: "Other recent entries")
 
         if earlier.isEmpty {
@@ -199,7 +213,8 @@ struct NellNutritionView: View {
     }
 
     private var mealsToday: [Meal] {
-        meals.filter { Calendar.current.isDate($0.timestamp, inSameDayAs: selectedDate) }
+        let range = dayRange
+        return meals.filter { range.contains($0.timestamp) }
     }
 }
 
@@ -336,6 +351,11 @@ private struct NellMealDetailView: View {
                                         Text(quantity).font(Theme.FontToken.caption)
                                             .foregroundStyle(NellPalette.textSecondary)
                                     }
+                                    if let macros = NellNutritionMetric.macros(protein: ingredient.proteinGrams,
+                                        carbs: ingredient.carbsGrams, fat: ingredient.fatGrams) {
+                                        Text(macros).font(Theme.FontToken.caption)
+                                            .foregroundStyle(NellPalette.textSecondary)
+                                    }
                                     if let grams = ingredient.grams, grams.isFinite, grams >= 0 {
                                         Text(NellNutritionMetric([grams]).formatted(unit: "g"))
                                             .font(Theme.FontToken.caption)
@@ -381,7 +401,7 @@ private struct NellMealDetailView: View {
     private func valueRow(_ title: String, value: Double?, unit: String) -> some View {
         let metric = NellNutritionMetric([value])
         return LabeledContent(title) {
-            Text(metric.total == nil ? "Not recorded" : metric.formatted(unit: unit))
+            Text(metric.formatted(unit: unit, missing: "Not recorded"))
                 .foregroundStyle(NellPalette.textSecondary)
         }
         .font(Theme.FontToken.body)

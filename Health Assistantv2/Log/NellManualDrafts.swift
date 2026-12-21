@@ -58,6 +58,7 @@ struct NellCheckInDraft: Equatable {
 }
 
 struct NellSleepDraft: Equatable {
+    var ratingDate: Date?
     var bedtime: Date?
     var wakeTime: Date?
     var quality: Int?
@@ -66,13 +67,13 @@ struct NellSleepDraft: Equatable {
 
     @MainActor func record(now: Date = .now) throws -> SleepEntry {
         let minutes = try NellDraftNumber.whole(naps, in: 0...1_440, field: "nap minutes")
-        let entry = SleepEntry(date: wakeTime ?? now, bedtime: bedtime, wakeTime: wakeTime,
+        let entry = SleepEntry(date: wakeTime ?? ratingDate ?? now, bedtime: bedtime, wakeTime: wakeTime,
                                perceivedQuality: quality, napMinutes: minutes, tiredness: tiredness)
         try Self.validate(entry, now: now)
         return entry
     }
 
-    @MainActor static func validate(_ entry: SleepEntry, now: Date = .now) throws {
+    @MainActor static func validate(_ entry: SleepEntry, now: Date = .now, calendar: Calendar = .current) throws {
         guard entry.modelContext == nil, entry.date <= now,
               [entry.perceivedQuality, entry.tiredness].compactMap({ $0 }).allSatisfy({ (1...5).contains($0) }),
               entry.napMinutes.map({ (0...1_440).contains($0) }) ?? true else {
@@ -84,7 +85,7 @@ struct NellSleepDraft: Equatable {
                 throw NellDraftError("Add sleep times, a rating or nap minutes before saving.")
             }
         case let (bed?, wake?):
-            guard bed < wake, wake <= now, Calendar.current.isDate(entry.date, inSameDayAs: wake) else {
+            guard bed < wake, wake <= now, calendar.isDate(entry.date, inSameDayAs: wake) else {
                 throw NellDraftError("Check both dates. Wake time must be after bedtime and no later than now.")
             }
         default:
@@ -149,16 +150,20 @@ struct NellMealLogDraft: Equatable {
         guard self == original else {
             throw NellDraftError("Your draft changed during estimation. No values were overwritten.")
         }
-        guard NellMealRepeatDraft.validNutrition(calories: estimate.calories,
-            grams: [estimate.proteinGrams, estimate.carbsGrams, estimate.fatGrams]) else {
+        let grams = [estimate.proteinGrams, estimate.carbsGrams, estimate.fatGrams]
+        guard estimate.calories != nil || grams.contains(where: { $0 != nil }),
+              NellMealRepeatDraft.validNutrition(calories: estimate.calories, grams: grams) else {
             throw NellDraftError("The estimate returned invalid nutrition values. Enter them manually or try again.")
         }
         var next = self
-        next.calories = String(estimate.calories)
+        next.calories = estimate.calories.map(String.init) ?? ""
         next.protein = NellMealRepeatDraft.gramText(estimate.proteinGrams)
         next.carbs = NellMealRepeatDraft.gramText(estimate.carbsGrams)
         next.fat = NellMealRepeatDraft.gramText(estimate.fatGrams)
-        next.estimateNote = estimate.uncertaintyNote ?? "Estimated nutrition. Review portions and values before saving."
+        next.estimateNote = "AI estimate. Review portions and values before saving."
+        if let note = estimate.uncertaintyNote?.trimmed, !note.isEmpty {
+            next.estimateNote = "AI estimate. " + note
+        }
         next.estimatedDescription = text.trimmed
         self = next
     }

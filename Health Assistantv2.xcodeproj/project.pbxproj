@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7AE120261221000000000004 /* NellDailyRollupBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE120261221000000000001 /* NellDailyRollupBuilder.swift */; };
 		180AD8772FF3E65A00218ACA /* String+Trim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180AD8742FF3E65A00218ACA /* String+Trim.swift */; };
 		180AD8782FF3E65A00218ACA /* DailyCheckIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180AD8682FF3E65A00218ACA /* DailyCheckIn.swift */; };
 		180AD8792FF3E65A00218ACA /* ClaudeAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180AD8512FF3E65A00218ACA /* ClaudeAIClient.swift */; };
@@ -80,6 +81,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7AE120261221000000000001 /* NellDailyRollupBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellDailyRollupBuilder.swift; sourceTree = "<group>"; };
 		180AD7B22FF3E44200218ACA /* Health Assistantv2.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Health Assistantv2.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		180AD7C22FF3E44A00218ACA /* Health Assistantv2Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Health Assistantv2Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		180AD7CC2FF3E44A00218ACA /* Health Assistantv2UITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Health Assistantv2UITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -230,6 +232,7 @@
 			isa = PBXGroup;
 			children = (
 				180AD8582FF3E65A00218ACA /* HealthDataRepository.swift */,
+				7AE120261221000000000001 /* NellDailyRollupBuilder.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -550,6 +553,7 @@
 				180AD8792FF3E65A00218ACA /* ClaudeAIClient.swift in Sources */,
 				180AD87A2FF3E65A00218ACA /* RewardsEngine.swift in Sources */,
 				180AD87B2FF3E65A00218ACA /* HealthDataRepository.swift in Sources */,
+				7AE120261221000000000004 /* NellDailyRollupBuilder.swift in Sources */,
 				180AD87C2FF3E65A00218ACA /* PersistenceController.swift in Sources */,
 				180AD87D2FF3E65A00218ACA /* ScreenTimeSnapshot.swift in Sources */,
 				180AD87E2FF3E65A00218ACA /* WorkoutSession.swift in Sources */,

@@ -141,7 +141,7 @@ final class HealthKitService {
         var result: [Date: HealthKitDailyImport] = [:]
         var day = calendar.startOfDay(for: start)
         while day <= endOfDay {
-            result[day] = HealthKitDailyImport(date: day)
+            result[day] = HealthKitDailyImport(date: day, calendar: calendar)
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             day = next
         }
@@ -155,7 +155,7 @@ final class HealthKitService {
     ) {
         for (date, value) in values {
             let day = calendar.startOfDay(for: date)
-            var daily = imports[day] ?? HealthKitDailyImport(date: day)
+            var daily = imports[day] ?? HealthKitDailyImport(date: day, calendar: calendar)
             assign(&daily, value)
             imports[day] = daily
         }
@@ -276,7 +276,7 @@ final class HealthKitService {
         var summariesByDay: [Date: [String]] = [:]
         for workout in workouts {
             let day = calendar.startOfDay(for: workout.startDate)
-            var daily = imports[day] ?? HealthKitDailyImport(date: day)
+            var daily = imports[day] ?? HealthKitDailyImport(date: day, calendar: calendar)
             daily.workoutCount = (daily.workoutCount ?? 0) + 1
             imports[day] = daily
 
@@ -285,7 +285,7 @@ final class HealthKitService {
         }
 
         for (day, summaries) in summariesByDay {
-            var daily = imports[day] ?? HealthKitDailyImport(date: day)
+            var daily = imports[day] ?? HealthKitDailyImport(date: day, calendar: calendar)
             daily.workoutSummary = summaries.prefix(3).joined(separator: "; ")
             imports[day] = daily
         }
@@ -330,7 +330,7 @@ final class HealthKitService {
         }
 
         for (day, seconds) in secondsByDay {
-            var daily = imports[day] ?? HealthKitDailyImport(date: day)
+            var daily = imports[day] ?? HealthKitDailyImport(date: day, calendar: calendar)
             daily.sleepHours = seconds / 3600
             imports[day] = daily
         }

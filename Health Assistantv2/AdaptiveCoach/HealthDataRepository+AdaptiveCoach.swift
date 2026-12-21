@@ -18,7 +18,38 @@ struct BodyMetricTrendSnapshot: Codable, Equatable {
     var latestDate: Date
     var latestWeightKilograms: Double?
     var latestHeightCentimeters: Double?
-    var weightChangeKilograms30Days: Double?
+    var latestWeightDate: Date?
+    var latestHeightDate: Date?
+    var comparisonWeightDate: Date?
+    var weightChangeKilograms: Double?
+
+    static func valid(_ value: Double?) -> Bool {
+        guard let value else { return false }
+        return value.isFinite && value > 0 && value <= 1_000_000
+    }
+
+    /// Use the nearest available baseline at least 30 calendar days earlier.
+    static func trend(entries: [BodyMetricEntry], calendar: Calendar) -> Self? {
+        let weights = entries.filter { valid($0.weightKilograms) }
+        let weight = weights.max { $0.timestamp < $1.timestamp }
+        let height = entries.filter { valid($0.heightCentimeters) }.max { $0.timestamp < $1.timestamp }
+        guard let latest = [weight?.timestamp, height?.timestamp].compactMap({ $0 }).max() else { return nil }
+
+        var comparison: BodyMetricEntry?
+        if let weight, let cutoff = calendar.date(byAdding: .day, value: -30, to: weight.timestamp) {
+            let lastDay = calendar.startOfDay(for: cutoff)
+            comparison = weights.filter { calendar.startOfDay(for: $0.timestamp) <= lastDay }
+                .max { $0.timestamp < $1.timestamp }
+        }
+        var change: Double?
+        if let latestWeight = weight?.weightKilograms, let earlier = comparison?.weightKilograms {
+            change = latestWeight - earlier
+        }
+        return Self(latestDate: latest, latestWeightKilograms: weight?.weightKilograms,
+                    latestHeightCentimeters: height?.heightCentimeters,
+                    latestWeightDate: weight?.timestamp, latestHeightDate: height?.timestamp,
+                    comparisonWeightDate: comparison?.timestamp, weightChangeKilograms: change)
+    }
 }
 
 struct HealthProfileSnapshot: Codable, Equatable {
@@ -351,30 +382,8 @@ extension HealthDataRepository {
     }
 
     func bodyMetricTrendSnapshot() -> BodyMetricTrendSnapshot? {
-        let entries = recentBodyMetrics(limit: 365)
-        guard let latest = entries.first else { return nil }
-
-        let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: latest.timestamp)
-        let comparison = cutoff.flatMap { date in
-            entries
-                .filter { $0.timestamp <= date && $0.weightKilograms != nil }
-                .max { $0.timestamp < $1.timestamp }
-        }
-
-        let change: Double?
-        if let latestWeight = latest.weightKilograms,
-           let earlierWeight = comparison?.weightKilograms {
-            change = latestWeight - earlierWeight
-        } else {
-            change = nil
-        }
-
-        return BodyMetricTrendSnapshot(
-            latestDate: latest.timestamp,
-            latestWeightKilograms: latest.weightKilograms,
-            latestHeightCentimeters: latest.heightCentimeters,
-            weightChangeKilograms30Days: change
-        )
+        BodyMetricTrendSnapshot.trend(entries: fetchCoachModels(FetchDescriptor<BodyMetricEntry>()),
+                                      calendar: calendar)
     }
 
     // MARK: Helpers

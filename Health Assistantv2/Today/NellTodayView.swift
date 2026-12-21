@@ -2,10 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct NellTodayView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    @AppStorage("nell.profile.displayName") private var displayName = ""
+    @State private var reference = Date.now
 
     @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
     @Query(sort: \WorkoutSession.date, order: .reverse) private var workouts: [WorkoutSession]
@@ -16,8 +13,25 @@ struct NellTodayView: View {
     @Query(sort: \ActiveWorkoutSession.updatedAt, order: .reverse) private var activeSessions: [ActiveWorkoutSession]
     @Query(sort: \HealthProfile.createdAt, order: .forward) private var profiles: [HealthProfile]
 
-    private let rewards = RewardsEngine()
-    private var repo: HealthDataRepository { HealthDataRepository(context: modelContext) }
+    var body: some View {
+        NellTodayContent(
+            today: NellDailyRollupBuilder(on: reference, calendar: .current, meals: meals,
+                workouts: workouts, sleeps: sleeps, checkIns: checkIns, rollups: rollups),
+            streak: RewardsEngine().headlineStreak(in: events),
+            resumableSession: ActiveWorkoutSession.resumeOrder(activeSessions).first,
+            cycleEnabled: profiles.first?.isCycleTrackingEnabled == true
+        )
+        .refreshCalendarDate($reference)
+    }
+}
+
+private struct NellTodayContent: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("nell.profile.displayName") private var displayName = ""
+    let today: NellDailyRollupBuilder
+    let streak: Int
+    let resumableSession: ActiveWorkoutSession?
+    let cycleEnabled: Bool
 
     var body: some View {
         NellScreen {
@@ -33,7 +47,7 @@ struct NellTodayView: View {
 
             dailyOverview
 
-            if profiles.first?.isCycleTrackingEnabled == true {
+            if cycleEnabled {
                 NellCycleTodayCard()
             }
 
@@ -55,7 +69,6 @@ struct NellTodayView: View {
                 NellSettingsLogoButton()
             }
         }
-        .onAppear { _ = repo.refreshTodayRollup() }
     }
 
     private var greetingHeader: some View {
@@ -160,8 +173,7 @@ struct NellTodayView: View {
     }
 
     private var insightCard: some View {
-        let streak = rewards.headlineStreak(in: events)
-        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Insights")
 
             NellCard {
@@ -174,7 +186,7 @@ struct NellTodayView: View {
                         Text(streakTitle(streak))
                             .font(Theme.FontToken.cardTitle)
                             .foregroundStyle(NellPalette.textPrimary)
-                        if let summary = todayRollup?.summaryText {
+                        if let summary = today.currentSummary {
                             Text(summary)
                                 .font(Theme.FontToken.secondaryBody)
                                 .foregroundStyle(NellPalette.textSecondary)
@@ -249,25 +261,10 @@ struct NellTodayView: View {
         return "Your day at a glance."
     }
 
-    private var mealsToday: [Meal] {
-        meals.filter { Calendar.current.isDateInToday($0.timestamp) }
-    }
-
-    private var workoutsToday: [WorkoutSession] {
-        workouts.filter { Calendar.current.isDateInToday($0.date) }
-    }
-
-    private var checkInToday: DailyCheckIn? {
-        checkIns.first { Calendar.current.isDateInToday($0.date) }
-    }
-
-    private var todayRollup: DailyRollup? {
-        rollups.first { Calendar.current.isDateInToday($0.date) }
-    }
-
-    private var resumableSession: ActiveWorkoutSession? {
-        ActiveWorkoutSession.resumeOrder(activeSessions).first
-    }
+    private var mealsToday: [Meal] { today.meals }
+    private var workoutsToday: [WorkoutSession] { today.workouts }
+    private var checkInToday: DailyCheckIn? { today.checkIn }
+    private var todayRollup: DailyRollup? { today.stored }
 
     private var calorieMetric: NellNutritionMetric {
         NellNutritionMetric(mealsToday.map { $0.calories.map(Double.init) })
@@ -282,18 +279,15 @@ struct NellTodayView: View {
         if let healthSleep = todayRollup?.healthSleepHours {
             return String(format: "%.1f h", healthSleep)
         }
-        guard let sleep = sleeps.first else { return "—" }
-        if let bedtime = sleep.bedtime, let wake = sleep.wakeTime {
-            let hours = wake.timeIntervalSince(bedtime) / 3600
-            if hours > 0 { return String(format: "%.1f h", hours) }
-        }
+        guard let sleep = today.sleep else { return "—" }
+        if let hours = sleep.recordedHours { return String(format: "%.1f h", hours) }
         if let quality = sleep.perceivedQuality { return "\(quality)/5" }
         return "Logged"
     }
 
     private var sleepDetail: String {
         if todayRollup?.healthSleepHours != nil { return "Apple Health summary" }
-        return sleeps.isEmpty ? "No recent entry" : "Most recent log"
+        return today.sleep == nil ? "No sleep logged today" : "Logged for today"
     }
 
     private var stepsValue: String {
@@ -330,7 +324,7 @@ struct NellTodayView: View {
 
     private var fallbackInsight: String {
         if let workout = workoutsToday.first {
-            return "\(workout.type) is recorded for today. Your history and streak have been updated locally."
+            return "\(workout.type) is recorded for today."
         }
         if let note = checkInToday?.note, !note.isEmpty { return note }
         return "Complete a check-in, meal log, sleep entry or workout to create a more useful daily picture."
@@ -339,8 +333,8 @@ struct NellTodayView: View {
     private func streakTitle(_ streak: Int) -> String {
         switch streak {
         case 0: return "No current logging streak"
-        case 1: return "1 day streak"
-        default: return "\(streak) day streak"
+        case 1: return "1 day logging streak"
+        default: return "\(streak) day logging streak"
         }
     }
 

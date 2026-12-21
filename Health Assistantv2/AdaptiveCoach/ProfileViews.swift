@@ -375,10 +375,15 @@ struct BodyMetricsView: View {
     var body: some View {
         List {
             Section("Current") {
-                if let latest = entries.first {
-                    metricRow(latest)
-                    if let trendText {
-                        Label(trendText, systemImage: "chart.line.uptrend.xyaxis")
+                if let trend = BodyMetricTrendSnapshot.trend(entries: entries, calendar: .current) {
+                    if let weight = trend.latestWeightKilograms, let date = trend.latestWeightDate {
+                        LabeledContent(weightText(weight)) { Text(date, style: .date) }
+                    }
+                    if let height = trend.latestHeightCentimeters, let date = trend.latestHeightDate {
+                        LabeledContent(heightText(height)) { Text(date, style: .date) }
+                    }
+                    if let text = trendText(trend) {
+                        Label(text, systemImage: "chart.line.uptrend.xyaxis")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -419,11 +424,11 @@ struct BodyMetricsView: View {
     private func metricRow(_ entry: BodyMetricEntry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                if let weight = entry.weightKilograms {
+                if let weight = entry.weightKilograms, BodyMetricTrendSnapshot.valid(weight) {
                     Text(weightText(weight))
                         .font(.headline)
                 }
-                if let height = entry.heightCentimeters {
+                if let height = entry.heightCentimeters, BodyMetricTrendSnapshot.valid(height) {
                     Text(heightText(height))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -442,32 +447,25 @@ struct BodyMetricsView: View {
         .padding(.vertical, 2)
     }
 
-    private var trendText: String? {
-        guard let latest = entries.first,
-              let latestWeight = latest.weightKilograms,
-              let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: latest.timestamp),
-              let earlier = entries
-                .filter({ $0.timestamp <= cutoff && $0.weightKilograms != nil })
-                .max(by: { $0.timestamp < $1.timestamp }),
-              let earlierWeight = earlier.weightKilograms else { return nil }
-
-        let change = latestWeight - earlierWeight
+    private func trendText(_ trend: BodyMetricTrendSnapshot) -> String? {
+        guard let change = trend.weightChangeKilograms, let from = trend.comparisonWeightDate,
+              let to = trend.latestWeightDate else { return nil }
         let displayed = unitSystem == .metric ? change : change * 2.204_622_621_8
         let unit = unitSystem == .metric ? "kg" : "lb"
-        if abs(displayed) < 0.05 { return "Stable over roughly 30 days" }
-        return String(format: "%+.1f %@ over roughly 30 days", displayed, unit)
+        let dates = from.formatted(date: .abbreviated, time: .omitted) + " – " +
+            to.formatted(date: .abbreviated, time: .omitted)
+        let sign = displayed < 0 ? "−" : (displayed > 0 ? "+" : "")
+        return "Weight change \(sign)\(NellMeasurementFormat.value(abs(displayed), unit: unit)) (\(dates))"
     }
 
     private func weightText(_ kilograms: Double) -> String {
-        if unitSystem == .metric {
-            return String(format: "%.1f kg", kilograms)
-        }
-        return String(format: "%.1f lb", kilograms * 2.204_622_621_8)
+        let displayed = unitSystem == .metric ? kilograms : kilograms * 2.204_622_621_8
+        return NellMeasurementFormat.value(displayed, unit: unitSystem == .metric ? "kg" : "lb")
     }
 
     private func heightText(_ centimeters: Double) -> String {
         if unitSystem == .metric {
-            return String(format: "%.0f cm", centimeters)
+            return NellMeasurementFormat.value(centimeters, unit: "cm")
         }
         let totalInches = Int((centimeters / 2.54).rounded())
         return "\(totalInches / 12) ft \(totalInches % 12) in"

@@ -15,7 +15,7 @@ struct RewardsEngine {
     ) -> Int {
         let activeDays = Set(
             events
-                .filter { $0.type == type }
+                .filter { $0.type == type && $0.timestamp <= now }
                 .map { calendar.startOfDay(for: $0.timestamp) }
         )
         var streak = 0
@@ -23,19 +23,19 @@ struct RewardsEngine {
         while activeDays.contains(day) {
             streak += 1
             guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-            day = previous
+            day = calendar.startOfDay(for: previous)
         }
         return streak
     }
 
     /// The "best" streak to surface on the dashboard: the longest current streak
     /// across the logging event types.
-    func headlineStreak(in events: [ActivityEvent], asOf now: Date = .now) -> Int {
+    func headlineStreak(in events: [ActivityEvent], asOf now: Date = .now, calendar: Calendar = .current) -> Int {
         let loggingTypes: [ActivityEventType] = [
             .mealLogged, .workoutCompleted, .sleepLogged, .checkInCompleted,
         ]
         return loggingTypes
-            .map { streak(of: $0, in: events, asOf: now) }
+            .map { streak(of: $0, in: events, asOf: now, calendar: calendar) }
             .max() ?? 0
     }
 }

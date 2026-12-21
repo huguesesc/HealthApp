@@ -42,4 +42,19 @@ struct NellExercisePerformanceTests {
         #expect(NellExercisePerformance.history(title: "Row", exerciseID: nil, before: .now, workouts: [workout]).isEmpty)
         #expect(exact.first?.maxWeight == nil)
     }
+
+    @Test func historicalExtremaAndVolumeIgnoreInvalidMeasurementsAndReconstructions() throws {
+        let rows = [
+            NellHistoricalSet(ordinal: 1, reps: 12, weight: 5.25, individuallyRecorded: nil),
+            NellHistoricalSet(ordinal: 2, reps: 99, weight: 500, individuallyRecorded: false),
+            NellHistoricalSet(ordinal: 3, reps: -1, weight: .infinity, individuallyRecorded: true),
+            NellHistoricalSet(ordinal: 4, reps: 8, weight: .nan, individuallyRecorded: true)
+        ]
+        let workout = WorkoutSession(type: "Custom")
+        let session = NellExercisePerformanceSession(id: workout.persistentModelID,
+            date: workout.date, workout: workout.type, sets: rows)
+        #expect(session.maxWeight == 5.25 && session.bestReps == 12 && session.volume == 63)
+        #expect(session.summary.weightedCount == 1 && session.summary.included == 3)
+        #expect(NellExercisePerformance.setLabel(reps: -1, weight: -40) == "Reps unknown")
+    }
 }

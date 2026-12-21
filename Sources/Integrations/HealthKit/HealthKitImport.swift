@@ -20,9 +20,10 @@ struct HealthKitDailyImport: Codable, Equatable, Sendable {
         workoutCount: Int? = nil,
         workoutSummary: String? = nil,
         sleepHours: Double? = nil,
-        restingHeartRate: Int? = nil
+        restingHeartRate: Int? = nil,
+        calendar: Calendar = .current
     ) {
-        self.date = Calendar.current.startOfDay(for: date)
+        self.date = calendar.startOfDay(for: date)
         self.stepCount = stepCount
         self.activeEnergyKcal = activeEnergyKcal
         self.exerciseMinutes = exerciseMinutes
@@ -35,6 +36,14 @@ struct HealthKitDailyImport: Codable, Equatable, Sendable {
 
 enum HealthKitImportMerger {
     static func apply(_ imported: HealthKitDailyImport, to rollup: DailyRollup) {
+        guard rollup.healthStepCount != imported.stepCount ||
+              rollup.healthActiveEnergyKcal != imported.activeEnergyKcal ||
+              rollup.healthExerciseMinutes != imported.exerciseMinutes ||
+              rollup.healthWorkoutCount != imported.workoutCount ||
+              rollup.healthWorkoutSummary != imported.workoutSummary ||
+              rollup.healthSleepHours != imported.sleepHours ||
+              rollup.healthRestingHeartRate != imported.restingHeartRate else { return }
+        rollup.invalidateSummary()
         rollup.healthStepCount = imported.stepCount
         rollup.healthActiveEnergyKcal = imported.activeEnergyKcal
         rollup.healthExerciseMinutes = imported.exerciseMinutes

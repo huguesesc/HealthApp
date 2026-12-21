@@ -44,7 +44,7 @@ struct MealEntryView: View {
             initial.protein = repeating.protein
             initial.carbs = repeating.carbs
             initial.fat = repeating.fat
-            initial.estimateNote = "Copied from a previous meal. Review portions and values before saving."
+            initial.estimateNote = "Values copied from a previous meal. Portions and estimates may differ."
             initial.estimatedDescription = repeating.description.trimmed
         }
         _draft = State(initialValue: initial)
@@ -160,7 +160,7 @@ struct MealEntryView: View {
                             .foregroundStyle(NellPalette.textSecondary)
                         Button("Keep reviewed values") {
                             draft.estimatedDescription = nil
-                            draft.estimateNote = nil
+                            draft.estimateNote = "Values reviewed after the meal description changed."
                         }
                         .buttonStyle(.nellSecondary)
                     }
@@ -257,7 +257,7 @@ struct MealEntryView: View {
             }
             Spacer(minLength: Theme.Spacing.xs)
             if let calories = meal.calories {
-                Text("\(calories) kcal")
+                Text(NellMeasurementFormat.value(Double(calories), unit: "kcal"))
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textSecondary)
             }

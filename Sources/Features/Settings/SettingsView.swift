@@ -189,7 +189,6 @@ struct SettingsView: View {
                 // Never re-create erased records from a pre-reset import.
                 guard generation == NellLocalDataGeneration.current else { return }
                 repo.applyHealthImports(imports)
-                _ = repo.refreshTodayRollup()
                 healthStatus = imports.isEmpty
                     ? "Connected, but no recent Apple Health data was found."
                     : "Synced \(imports.count) day(s) from Apple Health."

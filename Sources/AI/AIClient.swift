@@ -30,12 +30,12 @@ protocol AIClient {
 // MARK: - Intent-level DTOs (provider-agnostic)
 
 struct MealEstimate: Codable, Equatable, Sendable {
-    var calories: Int
-    var proteinGrams: Double
-    var carbsGrams: Double
-    var fatGrams: Double
-    /// 0.0–1.0
-    var confidence: Double
+    var calories: Int?
+    var proteinGrams: Double?
+    var carbsGrams: Double?
+    var fatGrams: Double?
+    /// Old provider responses may include this. Never display or save it.
+    var confidence: Double?
     var uncertaintyNote: String?
 }
 

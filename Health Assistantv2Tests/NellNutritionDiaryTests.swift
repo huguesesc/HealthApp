@@ -69,4 +69,38 @@ struct NellNutritionDiaryTests {
         #expect(draft.protein == "0")
         #expect(draft.fat == "4.25")
     }
+
+    @Test func todayFollowsMidnightButSelectedHistoryKeepsItsCivilDate() throws {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = try #require(TimeZone(identifier: "Europe/Paris"))
+        let now = try #require(c.date(from: DateComponents(year: 2024, month: 3, day: 31, hour: 23)))
+        let tomorrow = now.addingTimeInterval(3600)
+        var selection = NellDiarySelection()
+        #expect(selection.date(now: tomorrow, calendar: c) == tomorrow)
+        let past = try #require(c.date(from: DateComponents(year: 2024, month: 3, day: 29, hour: 1)))
+        selection.select(past, now: now, calendar: c)
+        #expect(selection.date(now: tomorrow, calendar: c) == past)
+        c.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        #expect(c.component(.day, from: selection.date(now: tomorrow, calendar: c)) == 29)
+        selection.select(tomorrow, now: tomorrow, calendar: c)
+        let later = tomorrow.addingTimeInterval(86_400)
+        #expect(selection.date(now: later, calendar: c) == later)
+    }
+
+    @Test func confirmedProposalRetainsCategoricalProvenanceAndPartialAmounts() throws {
+        let item = MealItemBreakdown(food: "Tea", grams: 1.25, calories: 0, carbsGrams: 0)
+        let proposal = MealProposal(description: "Tea", items: [item], calories: 0,
+                                    proteinGrams: 0.125, fatGrams: 0, confidence: "medium")
+        #expect(NellCoachProposalValidation.meal(proposal))
+        let meal = proposal.estimatedMeal()
+        #expect(meal.confidence == nil && meal.uncertaintyNote?.contains("medium") == true)
+        let json = try #require(meal.itemBreakdownJSON)
+        let items = try JSONDecoder().decode([MealItemBreakdown].self, from: Data(json.utf8))
+        #expect(items == [item])
+        let repeated = NellMealRepeatDraft(meal: meal)
+        #expect(repeated.calories == "0" && repeated.carbs == "" && repeated.fat == "0")
+        #expect(repeated.protein == "0.125")
+        let day = NellNutritionDay(date: meal.timestamp, samples: [NellNutritionSample(meal: meal)])
+        #expect(day.calories.total == 0 && day.carbs.total == nil && day.fat.total == 0)
+    }
 }

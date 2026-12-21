@@ -8,6 +8,7 @@ struct NellTrainHomeView: View {
     @Query(sort: \MovementFeedbackEntry.createdAt, order: .reverse) private var feedback: [MovementFeedbackEntry]
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var reference = Date.now
     @State private var showingPlanManager = false
 
     var body: some View {
@@ -56,6 +57,7 @@ struct NellTrainHomeView: View {
                 NellSettingsLogoButton()
             }
         }
+        .refreshCalendarDate($reference)
         .sheet(isPresented: $showingPlanManager) {
             NavigationStack { WorkoutPlansView() }
         }
@@ -268,7 +270,9 @@ struct NellTrainHomeView: View {
     }
 
     private var recentProgress: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        let summary = NellWorkoutSummary(NellProgressCalculation.week(workoutHistory,
+            containing: reference, calendar: .current))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Recent Progress")
             LazyVGrid(
                 columns: dynamicTypeSize.isAccessibilitySize
@@ -278,15 +282,15 @@ struct NellTrainHomeView: View {
             ) {
                 NellMetricTile(
                     title: "Workouts",
-                    value: "\(workoutsThisWeek)",
-                    detail: "Completed this week",
+                    value: "\(summary.count)",
+                    detail: "Logged workouts this week",
                     systemImage: "checkmark.circle",
                     tint: NellPalette.primary
                 )
                 NellMetricTile(
                     title: "Duration",
-                    value: durationThisWeekLabel,
-                    detail: "Logged this week",
+                    value: summary.durationLabel,
+                    detail: summary.durationCoverage,
                     systemImage: "clock",
                     tint: NellPalette.nutrition
                 )
@@ -353,20 +357,6 @@ struct NellTrainHomeView: View {
 
     private var resumableSession: ActiveWorkoutSession? {
         ActiveWorkoutSession.resumeOrder(activeSessions).first
-    }
-
-    private var workoutsThisWeek: Int {
-        workoutHistory.filter {
-            Calendar.current.isDate($0.date, equalTo: .now, toGranularity: .weekOfYear)
-        }.count
-    }
-
-    private var durationThisWeekLabel: String {
-        let total = workoutHistory
-            .filter { Calendar.current.isDate($0.date, equalTo: .now, toGranularity: .weekOfYear) }
-            .compactMap(\.durationMinutes)
-            .reduce(0, +)
-        return total == 0 ? "—" : "\(total) min"
     }
 
     private func planSummary(_ plan: WorkoutPlan) -> String {

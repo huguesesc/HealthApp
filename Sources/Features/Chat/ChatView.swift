@@ -401,7 +401,7 @@ private struct MealCardContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Meal", systemImage: "fork.knife")
+            Label("Meal estimate", systemImage: "fork.knife")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.moss)
             Text(meal.description)
@@ -420,7 +420,7 @@ private struct MealCardContent: View {
                 Text(totalLine)
                     .font(.subheadline.weight(.medium))
                 if let confidence = meal.confidence {
-                    Text("· confidence \(confidence)")
+                    Text("· AI confidence \(confidence)")
                         .font(.caption)
                         .foregroundStyle(NellPalette.amberInk)
                 }
@@ -433,7 +433,8 @@ private struct MealCardContent: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(itemTitle(item))
                     .font(.callout)
-                if let macros = itemMacros(item) {
+                if let macros = NellNutritionMetric.macros(protein: item.proteinGrams,
+                    carbs: item.carbsGrams, fat: item.fatGrams) {
                     Text(macros)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -441,7 +442,7 @@ private struct MealCardContent: View {
             }
             Spacer()
             if let calories = item.calories {
-                Text("~\(calories) kcal")
+                Text(NellMeasurementFormat.value(Double(calories), unit: "kcal"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -451,29 +452,16 @@ private struct MealCardContent: View {
     private func itemTitle(_ item: MealItemBreakdown) -> String {
         var parts = [item.food]
         if let quantity = item.quantity { parts.append(quantity) }
-        if let grams = item.grams { parts.append("~\(Int(grams)) g") }
+        if let grams = item.grams { parts.append(NellMeasurementFormat.value(grams, unit: "g")) }
         return parts.joined(separator: " · ")
     }
 
-    private func itemMacros(_ item: MealItemBreakdown) -> String? {
-        guard item.proteinGrams != nil || item.carbsGrams != nil || item.fatGrams != nil else {
-            return nil
-        }
-        let protein = Int(item.proteinGrams ?? 0)
-        let carbs = Int(item.carbsGrams ?? 0)
-        let fat = Int(item.fatGrams ?? 0)
-        return "P \(protein) · C \(carbs) · F \(fat)"
-    }
-
     private var totalLine: String {
-        var parts: [String] = []
-        if let calories = meal.calories { parts.append("Total ~\(calories) kcal") }
-        var macros: [String] = []
-        if let protein = meal.proteinGrams { macros.append("P \(Int(protein))") }
-        if let carbs = meal.carbsGrams { macros.append("C \(Int(carbs))") }
-        if let fat = meal.fatGrams { macros.append("F \(Int(fat))") }
-        if !macros.isEmpty { parts.append(macros.joined(separator: " · ")) }
-        return parts.isEmpty ? "No estimate provided" : parts.joined(separator: " — ")
+        let calories = NellMeasurementFormat.value(meal.calories.map(Double.init), unit: "kcal",
+                                                  missing: "Calories unavailable")
+        let macros = NellNutritionMetric.macros(protein: meal.proteinGrams,
+            carbs: meal.carbsGrams, fat: meal.fatGrams)
+        return ["Total", calories, macros].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

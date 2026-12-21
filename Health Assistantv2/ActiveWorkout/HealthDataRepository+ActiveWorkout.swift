@@ -229,12 +229,11 @@ extension HealthDataRepository {
     /// Update just the workout fields for the completion day. Preserve unrelated
     /// data, including Health imports, and invalidate any outdated daily narrative.
     func stageWorkoutRollup(for workout: WorkoutSession, rollback: CheckedWriteRollback) throws {
-        let calendar = Calendar.current
-        let day = calendar.startOfDay(for: workout.date)
-        let latest = try context.fetch(FetchDescriptor<WorkoutSession>(
-            sortBy: [SortDescriptor(\WorkoutSession.date, order: .reverse)]
-        )).first { $0.date > workout.date && calendar.isDate($0.date, inSameDayAs: day) }
-        let rollup = try stageRollup(on: day, rollback: rollback)
+        guard let range = calendar.reportingRange(endingOn: workout.date) else {
+            throw NellDraftError("Review the workout date.")
+        }
+        let latest = try workouts(in: range).first { $0.date > workout.date }
+        let rollup = try stageRollup(on: workout.date, rollback: rollback)
         rollup.workoutCompleted = true
         rollup.workoutType = latest?.type ?? workout.type
     }

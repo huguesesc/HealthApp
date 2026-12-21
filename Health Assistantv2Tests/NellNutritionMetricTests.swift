@@ -44,4 +44,14 @@ struct NellNutritionMetricTests {
         #expect(metric.total == nil)
         #expect(metric.coverageLabel == "Not recorded")
     }
+
+    @Test func fractionalIngredientsKeepZerosAndMarkOnlyMissingMacros() {
+        let amount = NellMeasurementFormat.value(0.125, unit: "g")
+        #expect(amount != "0 g" && amount != "—")
+        let macros = NellNutritionMetric.macros(protein: 0.125, carbs: nil, fat: 0)
+        #expect(macros == "P \(amount) · C — · F 0 g")
+        #expect(NellNutritionMetric.macros(protein: nil, carbs: nil, fat: nil) == nil)
+        #expect(NellMeasurementFormat.value(.nan, unit: "g") == "—")
+        #expect(NellMeasurementFormat.value(0.0000001, unit: "g") != "0 g")
+    }
 }

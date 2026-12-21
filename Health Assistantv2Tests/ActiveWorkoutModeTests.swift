@@ -401,7 +401,10 @@ struct ActiveWorkoutModeTests {
             let outcome = try repo.finishActiveWorkout(session, actualEffort: 7, notes: nil)
             #expect(outcome == .alreadySaved)
             #expect(repo.allWorkouts().count == 1 && repo.recentEvents().count == 1)
-            #expect(repo.recentRollups().first?.workoutCompleted == true)
+            let completedAt = hoursLater.addingTimeInterval(7205)
+            let saved = repo.recentRollups(days: 1, endingOn: completedAt)
+            #expect(saved.count == 1 && saved.first?.workoutCompleted == true)
+            #expect(saved.first?.date == Calendar.current.startOfDay(for: completedAt))
         }
     }
 

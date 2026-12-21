@@ -1,4 +1,30 @@
+import Combine
 import SwiftUI
+import UIKit
+
+/// Refresh local calendar screens at midnight, on clock or zone changes,
+/// and after returning from the background. No model writes or polling.
+private struct NellCalendarRefresh: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+    @Binding var reference: Date
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { reference = .now }
+            .onChange(of: phase) { _, value in
+                if value == .active { reference = .now }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                reference = .now
+            }
+    }
+}
+
+extension View {
+    func refreshCalendarDate(_ reference: Binding<Date>) -> some View {
+        modifier(NellCalendarRefresh(reference: reference))
+    }
+}
 
 struct NellScreen<Content: View>: View {
     private let content: Content
@@ -204,24 +230,33 @@ struct NellProgressRing: View {
 }
 
 struct NellMiniBarChart: View {
-    let values: [Double]
+    let days: [NellWorkoutDay]
     var tint: Color = NellPalette.primary
 
-    private var maximum: Double {
-        max(values.max() ?? 1, 1)
-    }
-
     var body: some View {
+        let maximum = CGFloat(max(days.map(\.count).max() ?? 0, 1))
         HStack(alignment: .bottom, spacing: Theme.Spacing.xxs) {
-            ForEach(Array(values.enumerated()), id: \.offset) { _, value in
-                Capsule()
-                    .fill(tint.opacity(value <= 0 ? 0.16 : 0.86))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: max(4, 44 * max(value, 0) / maximum))
+            ForEach(days) { day in
+                VStack(spacing: Theme.Spacing.xxs) {
+                    Text("\(day.count)")
+                    if day.count > 0 {
+                        Capsule()
+                            .fill(tint)
+                            .frame(height: 44 * CGFloat(day.count) / maximum)
+                    } else {
+                        Divider()
+                    }
+                    Text(day.date, format: .dateTime.weekday(.narrow).day())
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+                .font(Theme.FontToken.caption)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide).month().day().year()))
+                .accessibilityValue(Text(day.count == 1 ? "1 workout" : "\(day.count) workouts"))
             }
         }
-        .frame(height: 44)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Trend chart")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Recorded workouts by day")
     }
 }

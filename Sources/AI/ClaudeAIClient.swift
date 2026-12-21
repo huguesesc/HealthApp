@@ -15,9 +15,9 @@ struct NellProviderAIClient: AIClient {
         rough estimates. Respect stated weights, units and raw/cooked state. For unclear \
         quantities, state the portion assumptions; never imply exact measured values. \
         Include cooking oil, sauces and drinks only when stated or clearly label assumptions. \
-        If portions are uncertain, say so. Respond ONLY with a JSON \
-        object: {"calories":int,"proteinGrams":number,"carbsGrams":number,\
-        "fatGrams":number,"confidence":number(0..1),"uncertaintyNote":string|null}.
+        Use null for unknown amounts. Describe uncertainty in words. Respond ONLY with a JSON \
+        object: {"calories":int|null,"proteinGrams":number|null,"carbsGrams":number|null,\
+        "fatGrams":number|null,"uncertaintyNote":string|null}.
         """
         let json = try await sendForJSON(system: system, userText: text, operation: .meal)
         return try decode(MealEstimate.self, from: json)
@@ -42,7 +42,8 @@ struct NellProviderAIClient: AIClient {
         not diagnose. Write a 3–5 sentence summary of the user's day that connects \
         the data: comment on the food actually eaten (calorie/macro balance when the \
         numbers are there), the workout and Apple Health activity when present, how \
-        it fits with sleep and energy, and acknowledge the streak if present. End \
+        it fits with sleep and energy, and call any streak a logging streak. \
+        Totals cover recorded values only. Never infer missing intake. End \
         with one small, concrete, gentle suggestion for tomorrow. Use hedged language. \
         Avoid medical claims, extreme diet advice, or unsafe workout advice.
         """
@@ -145,7 +146,9 @@ struct NellProviderAIClient: AIClient {
     }
 
     private func encodeToString<T: Encodable>(_ value: T) -> String {
-        guard let data = try? JSONEncoder().encode(value),
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .formatted(Calendar.current.reportingDateFormatter)
+        guard let data = try? encoder.encode(value),
               let string = String(data: data, encoding: .utf8) else {
             return "{}"
         }

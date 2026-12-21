@@ -63,19 +63,20 @@ final class CheckedWriteRollback {
 /// `@Query` for live updates — the repository is the *write* seam and the
 /// *cross-module / trend read* seam, not a replacement for simple live queries.
 ///
-/// Queries deliberately fetch-then-filter in Swift rather than using `#Predicate`.
-/// Data volumes are tiny (one person) and this avoids the brittle predicate
-/// compilation that is a common source of cryptic SwiftData errors.
+/// Calendar-bound reads use half-open date predicates to limit the source rows.
 @MainActor
 struct HealthDataRepository {
     let context: ModelContext
+    let calendar: Calendar
 
     // A throwing pre-save hook lets tests fail after staging without replacing
     // SwiftData's real save on the successful path.
     let beforeCheckedSave: (@MainActor (ModelContext) throws -> Void)?
 
-    init(context: ModelContext, beforeCheckedSave: (@MainActor (ModelContext) throws -> Void)? = nil) {
+    init(context: ModelContext, calendar: Calendar = .autoupdatingCurrent,
+         beforeCheckedSave: (@MainActor (ModelContext) throws -> Void)? = nil) {
         self.context = context
+        self.calendar = calendar
         self.beforeCheckedSave = beforeCheckedSave
     }
 
@@ -115,13 +116,15 @@ struct HealthDataRepository {
                       grams: [meal.proteinGrams, meal.carbsGrams, meal.fatGrams]) else {
                 throw NellDraftError("Review the meal description and nutrition values.")
             }
-            let meals = try context.fetch(FetchDescriptor<Meal>())
-                .filter { Calendar.current.isDate($0.timestamp, inSameDayAs: meal.timestamp) } + [meal]
+            guard let range = calendar.reportingRange(endingOn: meal.timestamp) else {
+                throw NellDraftError("Review the meal date.")
+            }
+            let meals = try self.meals(in: range) + [meal]
             let rollup = try stageRollup(on: meal.timestamp, rollback: rollback)
             rollup.mealsLogged = meals.count
-            rollup.totalCalories = Self.recordedCalories(meals)
+            rollup.totalCalories = NellDailyRollupBuilder.recordedCalories(meals)
             context.insert(meal)
-            insertEvent(.mealLogged, detail: meal.rawText)
+            try insertLoggingEvent(.mealLogged, detail: meal.rawText, rollback: rollback)
         }
     }
 
@@ -136,43 +139,46 @@ struct HealthDataRepository {
             }
             try stageWorkoutRollup(for: session, rollback: rollback)
             context.insert(session)
-            insertEvent(.workoutCompleted, detail: session.type)
+            try insertLoggingEvent(.workoutCompleted, detail: session.type, rollback: rollback)
         }
     }
 
     func addSleepChecked(_ entry: SleepEntry) throws {
         try checkedWrite { rollback in
-            try NellSleepDraft.validate(entry)
-            let rollup = try stageRollup(on: entry.date, rollback: rollback)
-            let latest = try context.fetch(FetchDescriptor<SleepEntry>(
-                sortBy: [SortDescriptor(\SleepEntry.date, order: .reverse)]
-            )).first { $0.date > entry.date && Calendar.current.isDate($0.date, inSameDayAs: entry.date) } ?? entry
+            try NellSleepDraft.validate(entry, calendar: calendar)
+            guard let range = calendar.reportingRange(endingOn: entry.reportingDate) else {
+                throw NellDraftError("Review the sleep date.")
+            }
+            let rollup = try stageRollup(on: entry.reportingDate, rollback: rollback)
+            let latest = try sleeps(in: range).filter { $0.reportingDate > entry.reportingDate }
+                .max { $0.reportingDate < $1.reportingDate } ?? entry
             rollup.sleepQuality = latest.perceivedQuality
-            rollup.sleepHours = sleepHours(latest)
+            rollup.sleepHours = latest.recordedHours
             context.insert(entry)
-            insertEvent(.sleepLogged)
+            try insertLoggingEvent(.sleepLogged, rollback: rollback)
         }
     }
 
     func addCheckInChecked(_ checkIn: DailyCheckIn) throws {
         try checkedWrite { rollback in
             try NellCheckInDraft.validate(checkIn)
+            guard let range = calendar.reportingRange(endingOn: checkIn.date) else {
+                throw NellDraftError("Review the check-in date.")
+            }
             let rollup = try stageRollup(on: checkIn.date, rollback: rollback)
-            let latest = try context.fetch(FetchDescriptor<DailyCheckIn>(
-                sortBy: [SortDescriptor(\DailyCheckIn.date, order: .reverse)]
-            )).first { $0.date > checkIn.date && Calendar.current.isDate($0.date, inSameDayAs: checkIn.date) } ?? checkIn
+            let latest = try checkIns(in: range).first { $0.date > checkIn.date } ?? checkIn
             rollup.energy = latest.energy
             rollup.mood = latest.mood
             context.insert(checkIn)
-            insertEvent(.checkInCompleted)
+            try insertLoggingEvent(.checkInCompleted, rollback: rollback)
         }
     }
 
     // Only invalidate the day's narrative and the fields owned by this write.
     func stageRollup(on date: Date, rollback: CheckedWriteRollback) throws -> DailyRollup {
-        let day = Calendar.current.startOfDay(for: date)
-        let existing = try context.fetch(FetchDescriptor<DailyRollup>())
-            .first { Calendar.current.isDate($0.date, inSameDayAs: day) }
+        let day = calendar.startOfDay(for: date)
+        let existing = try context.fetch(FetchDescriptor<DailyRollup>(
+            predicate: #Predicate { $0.date == day })).first
         let rollup = existing ?? DailyRollup(date: day)
         if let existing {
             rollback.capture(existing, \.summaryText, \.modelUsed, \.workoutType)
@@ -183,38 +189,49 @@ struct HealthDataRepository {
         } else {
             context.insert(rollup)
         }
-        rollup.summaryText = nil
-        rollup.modelUsed = nil
+        rollup.invalidateSummary()
         return rollup
     }
 
     /// Record an event that isn't tied to one of the add* helpers (e.g. a
     /// screen-time override).
     func logEvent(_ type: ActivityEventType, detail: String? = nil) {
-        insertEvent(type, detail: detail)
+        context.insert(ActivityEvent(type: type, detail: detail))
         persist()
     }
 
     // MARK: - Reads
 
     func allMeals() -> [Meal] { fetch(sortedBy: \Meal.timestamp) }
-    func mealsToday() -> [Meal] { allMeals().filter { isToday($0.timestamp) } }
-
     func allWorkouts() -> [WorkoutSession] { fetch(sortedBy: \WorkoutSession.date) }
-    func workoutsToday() -> [WorkoutSession] { allWorkouts().filter { isToday($0.date) } }
 
-    func latestSleep() -> SleepEntry? { fetch(sortedBy: \SleepEntry.date).first }
+    func mealsToday() -> [Meal] {
+        guard let range = calendar.reportingRange(endingOn: .now) else { return [] }
+        return (try? meals(in: range)) ?? []
+    }
+
+    func workoutsToday() -> [WorkoutSession] {
+        guard let range = calendar.reportingRange(endingOn: .now) else { return [] }
+        return (try? workouts(in: range)) ?? []
+    }
 
     func checkInToday() -> DailyCheckIn? {
-        fetch(sortedBy: \DailyCheckIn.date).first { isToday($0.date) }
+        guard let range = calendar.reportingRange(endingOn: .now) else { return nil }
+        return try? checkIns(in: range).first
     }
 
     func recentEvents(limit: Int = 365) -> [ActivityEvent] {
         Array(fetch(sortedBy: \ActivityEvent.timestamp).prefix(limit))
     }
 
-    func recentRollups(days: Int = 14) -> [DailyRollup] {
-        Array(fetch(sortedBy: \DailyRollup.date).prefix(days))
+    /// Live stored rows for cache maintenance. Reporting uses rebuilt snapshots below.
+    func recentRollups(days: Int = 14, endingOn date: Date = .now) -> [DailyRollup] {
+        guard let range = calendar.reportingRange(days: days, endingOn: date) else { return [] }
+        let start = range.lowerBound, end = range.upperBound
+        let query = FetchDescriptor<DailyRollup>(
+            predicate: #Predicate { $0.date >= start && $0.date < end },
+            sortBy: [SortDescriptor(\DailyRollup.date, order: .reverse)])
+        return ((try? context.fetch(query)) ?? []).filter { calendar.startOfDay(for: $0.date) == $0.date }
     }
 
     // MARK: - Daily rollup (cheap history layer)
@@ -222,7 +239,7 @@ struct HealthDataRepository {
     func applyHealthImports(_ imports: [HealthKitDailyImport]) {
         guard !imports.isEmpty else { return }
         for imported in imports {
-            let day = Calendar.current.startOfDay(for: imported.date)
+            let day = calendar.startOfDay(for: imported.date)
             let existing = rollup(for: day)
             let rollup = existing ?? DailyRollup(date: day)
             HealthKitImportMerger.apply(imported, to: rollup)
@@ -231,73 +248,82 @@ struct HealthDataRepository {
         persist()
     }
 
-    /// Recompute today's rollup from raw data and upsert it. Cheap; safe to call on
-    /// dashboard appearance.
-    @discardableResult
-    func refreshTodayRollup() -> DailyRollup {
-        let today = Calendar.current.startOfDay(for: .now)
-        let existing = fetch(sortedBy: \DailyRollup.date)
-            .first { Calendar.current.isDate($0.date, inSameDayAs: today) }
-        let rollup = existing ?? DailyRollup(date: today)
-
-        let meals = mealsToday()
-        rollup.mealsLogged = meals.count
-        rollup.totalCalories = Self.recordedCalories(meals)
-
-        let workouts = workoutsToday()
-        rollup.workoutCompleted = !workouts.isEmpty
-        rollup.workoutType = workouts.first?.type
-
-        if let sleep = latestSleep(), isToday(sleep.date) {
-            rollup.sleepQuality = sleep.perceivedQuality
-            rollup.sleepHours = sleepHours(sleep)
-        }
-
-        if let checkIn = checkInToday() {
-            rollup.energy = checkIn.energy
-            rollup.mood = checkIn.mood
-        }
-
-        if existing == nil { context.insert(rollup) }
-        persist()
-        return rollup
+    private func meals(in range: Range<Date>) throws -> [Meal] {
+        let start = range.lowerBound, end = range.upperBound
+        return try context.fetch(FetchDescriptor<Meal>(
+            predicate: #Predicate { $0.timestamp >= start && $0.timestamp < end },
+            sortBy: [SortDescriptor(\Meal.timestamp, order: .reverse)]))
     }
 
-    /// Compact, Codable snapshots for the AI assistant's context window.
-    func recentRollupSnapshots(days: Int = 14) -> [RollupSnapshot] {
-        let calendar = Calendar.current
-        let mealsByDay = Dictionary(grouping: allMeals()) { calendar.startOfDay(for: $0.timestamp) }
-        return recentRollups(days: days).map { rollup in
-            let dayMeals = mealsByDay[calendar.startOfDay(for: rollup.date)] ?? []
-            let calorieCount = dayMeals.filter { $0.calories.map { $0 >= 0 } == true }.count
-            return RollupSnapshot(
-                date: rollup.date,
-                mealsLogged: rollup.mealsLogged,
-                totalCalories: rollup.totalCalories,
-                workoutType: rollup.workoutCompleted ? rollup.workoutType : nil,
-                sleepQuality: rollup.sleepQuality,
-                energy: rollup.energy,
-                mood: rollup.mood,
-                healthStepCount: rollup.healthStepCount,
-                healthActiveEnergyKcal: rollup.healthActiveEnergyKcal,
-                healthExerciseMinutes: rollup.healthExerciseMinutes,
-                healthWorkoutCount: rollup.healthWorkoutCount,
-                healthWorkoutSummary: rollup.healthWorkoutSummary,
-                healthSleepHours: rollup.healthSleepHours,
-                healthRestingHeartRate: rollup.healthRestingHeartRate,
-                screenTimeExceeded: rollup.screenTimeExceeded,
-                calorieRecordsCount: calorieCount
-            )
+    func workouts(in range: Range<Date>) throws -> [WorkoutSession] {
+        let start = range.lowerBound, end = range.upperBound
+        return try context.fetch(FetchDescriptor<WorkoutSession>(
+            predicate: #Predicate { $0.date >= start && $0.date < end },
+            sortBy: [SortDescriptor(\WorkoutSession.date, order: .reverse)]))
+    }
+
+    private func checkIns(in range: Range<Date>) throws -> [DailyCheckIn] {
+        let start = range.lowerBound, end = range.upperBound
+        return try context.fetch(FetchDescriptor<DailyCheckIn>(
+            predicate: #Predicate { $0.date >= start && $0.date < end },
+            sortBy: [SortDescriptor(\DailyCheckIn.date, order: .reverse)]))
+    }
+
+    private func sleeps(in range: Range<Date>) throws -> [SleepEntry] {
+        let start = range.lowerBound, end = range.upperBound
+        return try context.fetch(FetchDescriptor<SleepEntry>(predicate: #Predicate {
+            ($0.wakeTime ?? $0.date) >= start && ($0.wakeTime ?? $0.date) < end
+        }))
+    }
+
+    func dailyRollup(on date: Date) -> NellDailyRollupBuilder {
+        let range = calendar.reportingRange(endingOn: date) ?? (date..<date)
+        return NellDailyRollupBuilder(on: date, calendar: calendar,
+            meals: (try? meals(in: range)) ?? [], workouts: (try? workouts(in: range)) ?? [],
+            sleeps: (try? sleeps(in: range)) ?? [], checkIns: (try? checkIns(in: range)) ?? [],
+            rollups: recentRollups(days: 1, endingOn: date))
+    }
+
+    /// Explicit cache maintenance. Reading a day never creates a row.
+    @discardableResult
+    func refreshTodayRollup(asOf date: Date = .now) -> DailyRollup {
+        let source = dailyRollup(on: date)
+        let row = source.stored ?? DailyRollup(date: source.day)
+        source.rebuild(row)
+        if source.stored == nil { context.insert(row) }
+        persist()
+        return row
+    }
+
+    /// Re-bucket source timestamps in the requested zone, including days that
+    /// don't have a cache row there. Empty days never extend the window.
+    func recentRollupSnapshots(days: Int = 14, endingOn date: Date = .now) -> [RollupSnapshot] {
+        guard let range = calendar.reportingRange(days: days, endingOn: date) else { return [] }
+        let meals = (try? self.meals(in: range)) ?? []
+        let workouts = (try? self.workouts(in: range)) ?? []
+        let checkIns = (try? self.checkIns(in: range)) ?? []
+        let sleeps = (try? self.sleeps(in: range)) ?? []
+        let stored = recentRollups(days: days, endingOn: date)
+        var dates = meals.map(\.timestamp)
+        dates.append(contentsOf: workouts.map(\.date))
+        dates.append(contentsOf: sleeps.map(\.reportingDate))
+        dates.append(contentsOf: checkIns.map(\.date))
+        dates.append(contentsOf: stored.map(\.date))
+        return Set(dates.map { calendar.startOfDay(for: $0) }).sorted(by: >).compactMap { day in
+            let source = NellDailyRollupBuilder(on: day, calendar: calendar, meals: meals,
+                workouts: workouts, sleeps: sleeps, checkIns: checkIns, rollups: stored)
+            return source.hasRecords ? source.snapshot : nil
         }
     }
 
     /// Assemble today's cross-module context for `summarizeDay`. Substantive on
     /// purpose: macros, workout detail, sleep quality, the check-in note and the
     /// streak all go in so the summary has something real to comment on.
-    func todayContext() -> DailyContext {
+    func todayContext(asOf date: Date = .now) -> DailyContext {
+        let source = dailyRollup(on: date)
         var checkInValues: [String: Int] = [:]
         var checkInNote: String?
-        if let checkIn = checkInToday() {
+        if let checkIn = source.checkIn {
             if let value = checkIn.energy { checkInValues["energy"] = value }
             if let value = checkIn.mood { checkInValues["mood"] = value }
             if let value = checkIn.hunger { checkInValues["hunger"] = value }
@@ -307,25 +333,20 @@ struct HealthDataRepository {
             checkInNote = checkIn.note
         }
 
-        let meals = mealsToday()
-        let calories = meals.compactMap(\.calories)
-        let protein = meals.compactMap(\.proteinGrams)
-        let carbs = meals.compactMap(\.carbsGrams)
-        let fat = meals.compactMap(\.fatGrams)
-
-        let streak = RewardsEngine().headlineStreak(in: recentEvents())
-        let todayRollup = rollup(for: Calendar.current.startOfDay(for: .now))
-
+        let meals = source.meals
+        let nutrition = NellNutritionDay(date: source.day, samples: meals.map { NellNutritionSample(meal: $0) })
+        let streak = RewardsEngine().headlineStreak(in: fetch(sortedBy: \ActivityEvent.timestamp),
+                                                     asOf: date, calendar: calendar)
         return DailyContext(
-            date: Calendar.current.startOfDay(for: .now),
+            date: source.day,
             meals: meals.map(mealDescription),
-            totalCalories: calories.isEmpty ? nil : calories.reduce(0, +),
-            proteinGrams: protein.isEmpty ? nil : protein.reduce(0, +),
-            carbsGrams: carbs.isEmpty ? nil : carbs.reduce(0, +),
-            fatGrams: fat.isEmpty ? nil : fat.reduce(0, +),
-            workoutSummary: workoutsToday().first.map(workoutDescription),
-            sleepSummary: latestSleep().flatMap { isToday($0.date) ? sleepDescription($0) : nil },
-            healthSummary: todayRollup.flatMap(healthDescription),
+            totalCalories: NellDailyRollupBuilder.recordedCalories(meals),
+            proteinGrams: nutrition.protein.total,
+            carbsGrams: nutrition.carbs.total,
+            fatGrams: nutrition.fat.total,
+            workoutSummary: source.workouts.isEmpty ? nil : source.workouts.map(workoutDescription).joined(separator: " · "),
+            sleepSummary: source.sleep.map(sleepDescription),
+            healthSummary: source.stored.flatMap(healthDescription),
             checkIn: checkInValues,
             checkInNote: checkInNote,
             streakDays: streak > 0 ? streak : nil,
@@ -335,27 +356,30 @@ struct HealthDataRepository {
 
     private func mealDescription(_ meal: Meal) -> String {
         var parts: [String] = []
-        if let calories = meal.calories { parts.append("~\(calories) kcal") }
-        var macros: [String] = []
-        if let protein = meal.proteinGrams { macros.append("P \(Int(protein))") }
-        if let carbs = meal.carbsGrams { macros.append("C \(Int(carbs))") }
-        if let fat = meal.fatGrams { macros.append("F \(Int(fat))") }
-        if !macros.isEmpty { parts.append(macros.joined(separator: "/")) }
+        if let calories = meal.calories, calories >= 0 {
+            parts.append(NellMeasurementFormat.value(Double(calories), unit: "kcal"))
+        }
+        if let macros = NellNutritionMetric.macros(protein: meal.proteinGrams,
+            carbs: meal.carbsGrams, fat: meal.fatGrams) {
+            parts.append(macros)
+        }
         return parts.isEmpty ? meal.rawText : "\(meal.rawText) (\(parts.joined(separator: ", ")))"
     }
 
     private func workoutDescription(_ session: WorkoutSession) -> String {
         var parts = [session.type]
-        if !session.sets.isEmpty { parts.append("\(session.sets.count) set(s)") }
-        if let effort = session.perceivedEffort { parts.append("effort \(effort)/10") }
-        if let minutes = session.durationMinutes { parts.append("\(minutes) min") }
+        let summary = NellWorkoutSummary([session])
+        if !session.sets.isEmpty { parts.append(summary.sets.breakdown) }
+        if let effort = NellWorkoutSummary.effort(session) { parts.append("effort \(effort)/10") }
+        if let minutes = summary.duration { parts.append("\(minutes) min") }
         return parts.joined(separator: ", ")
     }
 
     private func sleepDescription(_ entry: SleepEntry) -> String {
         var parts: [String] = []
-        if let hours = sleepHours(entry) { parts.append(String(format: "%.1f h", hours)) }
+        if let hours = entry.recordedHours { parts.append(String(format: "%.1f h", hours)) }
         if let quality = entry.perceivedQuality { parts.append("quality \(quality)/5") }
+        if let naps = entry.napMinutes { parts.append("naps \(naps) min") }
         if let tiredness = entry.tiredness { parts.append("woke tired \(tiredness)/5") }
         return parts.isEmpty ? "logged" : parts.joined(separator: ", ")
     }
@@ -384,49 +408,48 @@ struct HealthDataRepository {
 
     /// Attach an AI-generated summary to today's rollup (upserting it first), and
     /// record which model produced it. Called after `summarizeDay` succeeds.
-    func saveTodaySummary(_ result: DailySummaryResult) {
-        let rollup = refreshTodayRollup()
-        rollup.summaryText = result.text
-        rollup.modelUsed = result.modelUsed
+    func saveTodaySummary(_ result: DailySummaryResult, for original: DailyContext, asOf now: Date = .now) {
+        // A log may have changed, or midnight passed, during the provider call.
+        guard original == todayContext(asOf: now) else { return }
+        let source = dailyRollup(on: now)
+        let row = source.stored ?? DailyRollup(date: source.day)
+        source.rebuild(row)
+        row.summaryText = result.text
+        row.modelUsed = result.modelUsed
+        if source.stored == nil { context.insert(row) }
         persist()
     }
 
     // MARK: - Helpers
 
-    private static func recordedCalories(_ meals: [Meal]) -> Int? {
-        let values = meals.compactMap(\.calories).filter { $0 >= 0 }
-        guard !values.isEmpty else { return nil }
-        var sum = 0
-        for value in values {
-            let (next, overflow) = sum.addingReportingOverflow(value)
-            guard !overflow else { return nil }
-            sum = next
+    /// Backfilled records count toward the logging streak on the submission
+    /// day. Preserve that day's narrative if its streak hasn't changed.
+    private func insertLoggingEvent(_ type: ActivityEventType, detail: String? = nil,
+                                    rollback: CheckedWriteRollback) throws {
+        let event = ActivityEvent(type: type, detail: detail)
+        let now = event.timestamp
+        let today = calendar.startOfDay(for: now)
+        if let row = try context.fetch(FetchDescriptor<DailyRollup>(
+            predicate: #Predicate { $0.date == today })).first, row.summaryText != nil {
+            let history = try context.fetch(FetchDescriptor<ActivityEvent>())
+            let rewards = RewardsEngine()
+            let prior = rewards.headlineStreak(in: history, asOf: now, calendar: calendar)
+            if rewards.headlineStreak(in: history + [event], asOf: now, calendar: calendar) != prior {
+                rollback.capture(row, \.summaryText, \.modelUsed)
+                row.invalidateSummary()
+            }
         }
-        return sum
-    }
-
-    private func insertEvent(_ type: ActivityEventType, detail: String? = nil) {
-        context.insert(ActivityEvent(type: type, detail: detail))
+        context.insert(event)
     }
 
     private func persist() {
         try? context.save()
     }
 
-    private func isToday(_ date: Date) -> Bool {
-        Calendar.current.isDateInToday(date)
-    }
-
     private func rollup(for day: Date) -> DailyRollup? {
-        let normalized = Calendar.current.startOfDay(for: day)
+        let normalized = calendar.startOfDay(for: day)
         return fetch(sortedBy: \DailyRollup.date)
-            .first { Calendar.current.isDate($0.date, inSameDayAs: normalized) }
-    }
-
-    private func sleepHours(_ entry: SleepEntry) -> Double? {
-        guard let bedtime = entry.bedtime, let wake = entry.wakeTime else { return nil }
-        let seconds = wake.timeIntervalSince(bedtime)
-        return seconds > 0 ? seconds / 3600 : nil
+            .first { $0.date == normalized }
     }
 
     private func fetch<T: PersistentModel>(
@@ -458,4 +481,5 @@ struct RollupSnapshot: Codable, Equatable {
     var screenTimeExceeded: Bool?
     /// Coverage among logged meals, not coverage of total food intake.
     var calorieRecordsCount: Int? = nil
+    var sleepHours: Double? = nil
 }

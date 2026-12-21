@@ -46,4 +46,28 @@ struct NellMealDraftNumbersTests {
         #expect(repo.allMeals().first?.rawText == "Lunch")
         #expect(repo.recentEvents().filter { $0.type == .mealLogged }.count == 1)
     }
+
+    @Test func emptyProviderResponseCannotEraseExistingAmounts() {
+        var draft = NellMealLogDraft(text: "Toast", calories: "50")
+        let original = draft
+        #expect(throws: NellDraftError.self) { try draft.apply(MealEstimate(), requestedFor: original) }
+        #expect(draft == original)
+    }
+
+    @Test func changedEstimateRequiresReviewAndRepeatedDraftLeavesSourceAlone() throws {
+        var draft = NellMealLogDraft(text: "Tea")
+        let original = draft
+        let estimate = MealEstimate(calories: 0, proteinGrams: 0, carbsGrams: nil, fatGrams: 0.0000001)
+        try draft.apply(estimate, requestedFor: original)
+        let saved = try draft.record()
+        #expect(saved.fatGrams == 0.0000001 && saved.proteinGrams == 0 && saved.carbsGrams == nil)
+        draft.text = "Tea with milk"
+        #expect(draft.estimateNeedsReview)
+        #expect(throws: NellDraftError.self) { try draft.record() }
+        let copy = NellMealRepeatDraft(meal: saved)
+        let numbers = try NellMealDraftNumbers(calories: copy.calories, protein: copy.protein,
+                                               carbs: copy.carbs, fat: copy.fat)
+        #expect(numbers.fat == saved.fatGrams && numbers.calories == 0 && numbers.carbs == nil)
+        #expect(saved.rawText == "Tea" && saved.confidence == nil)
+    }
 }
