@@ -51,25 +51,23 @@ struct NellOfflineActions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("Your records are available on this device.")
-                    .font(Theme.FontToken.sectionTitle)
-                    .foregroundStyle(NellPalette.textPrimary)
-                Text(availability.message)
-                    .font(Theme.FontToken.secondaryBody)
-                    .lineSpacing(2)
-                    .foregroundStyle(NellPalette.textSecondary)
-                    .accessibilityIdentifier("coach.offline.status")
-                if hasDraft {
-                    Text("Your unsent draft is here for this session. It won’t send automatically.")
-                        .font(Theme.FontToken.caption)
+            NellCompanionStage(pose: .coaching, size: 132) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Your records are available on this device.")
+                        .font(Theme.FontToken.sectionTitle)
+                        .foregroundStyle(NellPalette.textPrimary)
+                    Text(availability.message)
+                        .font(Theme.FontToken.secondaryBody)
+                        .lineSpacing(2)
                         .foregroundStyle(NellPalette.textSecondary)
+                        .accessibilityIdentifier("coach.offline.status")
+                    if hasDraft {
+                        Text("Your unsent draft is here for this session. It won’t send automatically.")
+                            .font(Theme.FontToken.caption)
+                            .foregroundStyle(NellPalette.textSecondary)
+                    }
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .nellSurface(tint: NellPalette.primary)
 
             NellCard(padding: 0) {
                 VStack(spacing: 0) {
@@ -93,6 +91,9 @@ struct NellOfflineActions: View {
                             .padding(.horizontal, Theme.Spacing.md)
                             .padding(.vertical, Theme.Spacing.xs)
                             .frame(minHeight: NellLayout.minimumTouchTarget + Theme.Spacing.sm)
+                            .background(alignment: .trailing) {
+                                NellShellPattern(tint: action.tint).frame(width: 54, height: 42)
+                            }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

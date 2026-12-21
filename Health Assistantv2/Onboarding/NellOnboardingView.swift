@@ -46,7 +46,7 @@ struct NellOnboardingView: View {
                 onboardingControls
             }
         }
-        .background(Theme.GradientToken.screen.ignoresSafeArea())
+        .background(NellAtmosphere())
         .interactiveDismissDisabled()
         .onAppear { if session == nil { load() } }
     }
@@ -142,9 +142,10 @@ struct NellOnboardingView: View {
                 .disabled((step == 3 || step == finalStep) && !draft.personalHealth.isValid &&
                           draft.personalHealth != session?.draft.personalHealth)
         }
-        .padding(NellLayout.screenPadding)
-        .background(NellPalette.surface)
-        .overlay(alignment: .top) { Divider() }
+        .padding(Theme.Spacing.sm)
+        .nellGlassCard(radius: NellLayout.featuredRadius)
+        .padding(.horizontal, NellLayout.screenPadding)
+        .padding(.vertical, Theme.Spacing.xs)
     }
 
     private func load() {
@@ -189,12 +190,19 @@ private struct WelcomeOnboardingPage: View {
     var body: some View {
         OnboardingPageContainer {
             VStack(spacing: NellLayout.sectionSpacing) {
-                NellBrandLockup(showsDescriptor: true)
-
-                NellMascotView(pose: .wave)
-                    .frame(width: 128, height: 128)
-                    .padding(Theme.Spacing.md)
-                    .background(Theme.GradientToken.featuredTint(NellPalette.primary), in: Circle())
+                VStack(spacing: 4) {
+                    NellPortrait(pose: .welcoming, size: 196)
+                    Text(NellBrand.productName)
+                        .font(.system(.largeTitle, design: .rounded).weight(.heavy))
+                        .foregroundStyle(NellPalette.primary)
+                    Text(NellBrand.descriptor)
+                        .font(Theme.FontToken.secondaryBody)
+                        .foregroundStyle(NellPalette.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(Theme.Spacing.md)
+                .frame(maxWidth: .infinity)
+                .nellGlassHero()
 
                 VStack(spacing: Theme.Spacing.sm) {
                     Text("Health guidance that starts with your context")

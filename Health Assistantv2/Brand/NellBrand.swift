@@ -11,8 +11,7 @@ enum NellBrand {
     static let accessibilityDescription =
         "Nell, your personal health companion"
 
-    /// The tortoise remains a supporting companion rather than the product logo.
-    static let mascotAccessibilityLabel = "Nell's tortoise companion"
+    static let mascotAccessibilityLabel = "Nell the turtle"
 }
 
 /// Semantic aliases for the approved visual system. Existing Theme tokens remain

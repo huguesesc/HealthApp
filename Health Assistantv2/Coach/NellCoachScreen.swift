@@ -21,14 +21,14 @@ struct NellCoachScreen: View {
             ChatView(sharedEngine: $sharedEngine)
                 .toolbar(.hidden, for: .navigationBar)
         }
-        .background(Theme.GradientToken.screen)
+        .background(NellAtmosphere())
     }
 
     private var coachHeader: some View {
         HStack(spacing: Theme.Spacing.xs) {
-            NellMascotView(pose: .thoughtful)
-                .frame(width: 42, height: 42)
-                .background(NellPalette.primary.opacity(0.08), in: Circle())
+            if let engine = sharedEngine, engine.availability.grant != nil, !engine.items.isEmpty {
+                NellPortrait(pose: .coaching, size: 54)
+            }
 
             Text("Nell")
                 .font(Theme.FontToken.largeScreenTitle)
@@ -44,6 +44,7 @@ struct NellCoachScreen: View {
                         .foregroundStyle(NellPalette.primary)
                         .frame(minWidth: NellLayout.minimumTouchTarget, minHeight: NellLayout.minimumTouchTarget)
                 }
+                .nellGlassPill(interactive: true)
                 .disabled(engine.isThinking)
                 .accessibilityLabel("New conversation")
                 .confirmationDialog("Start a new conversation?", isPresented: $confirmingClear, titleVisibility: .visible) {

@@ -18,16 +18,30 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            NellCompanionStage(pose: .guardian, size: 76) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(NellBrand.productName)
+                        .font(Theme.FontToken.largeScreenTitle)
+                        .foregroundStyle(NellPalette.primary)
+                    Text(NellBrand.descriptor)
+                        .font(Theme.FontToken.secondaryBody)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
             profileSection.listRowBackground(NellPalette.surface)
             experienceSection.listRowBackground(NellPalette.surface)
             coachConnectionSection.listRowBackground(NellPalette.surface)
             appleHealthSection.listRowBackground(NellPalette.surface)
             privacySection.listRowBackground(NellPalette.surface)
         }
-        .listSectionSpacing(Theme.Spacing.section)
+        .listSectionSpacing(Theme.Spacing.md)
         .environment(\.defaultMinListRowHeight, 54)
         .scrollContentBackground(.hidden)
-        .background(Theme.GradientToken.grouped)
+        .background(NellAtmosphere())
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $replayingSetup) {
@@ -120,6 +134,7 @@ struct SettingsView: View {
             Text("Coach connection")
         } footer: {
             Text("AI is optional. Providers may bill for requests. Manual logging works offline. Review which saved records can be sent in AI connection.")
+                .foregroundStyle(NellPalette.textSecondary)
         }
     }
 

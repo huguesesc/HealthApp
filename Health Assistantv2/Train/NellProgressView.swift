@@ -58,7 +58,9 @@ private struct WeeklySummarySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            NellSectionHeader(title: "This Week", subtitle: comparisonText)
+            NellCompanionStage(pose: summary.count > 0 ? .celebrating : .steady, size: 92) {
+                NellSectionHeader(title: "This Week", subtitle: comparisonText)
+            }
 
             NellMetricRow {
                 NellMetricTile(

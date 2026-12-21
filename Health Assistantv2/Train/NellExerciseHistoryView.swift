@@ -26,7 +26,9 @@ struct NellExerciseHistoryView: View {
 
     var body: some View {
         NellScreen {
-            NellSectionHeader(title: title, subtitle: "Compare your own recorded sessions over time.")
+            NellCompanionStage(pose: sessions.isEmpty ? .steady : .progress, size: 82) {
+                NellSectionHeader(title: title, subtitle: "Compare your own recorded sessions over time.")
+            }
             if loading {
                 ProgressView("Loading history…")
             } else if sessions.isEmpty {
@@ -37,7 +39,7 @@ struct NellExerciseHistoryView: View {
                         if typeSize >= .xxLarge {
                             metricPicker.pickerStyle(.menu)
                         } else {
-                            metricPicker.pickerStyle(.segmented)
+                            NellMetricSegments(label: "Performance metric", values: Metric.allCases, selection: $metric)
                         }
                         performancePlot
                         Text("Each dot is a workout. Load and reps show the highest value. Volume includes sets with both values. Individual, manual and legacy sets count. Reconstructed sets are excluded.")
@@ -90,6 +92,12 @@ struct NellExerciseHistoryView: View {
         }
     }
 
+    private func columnGradient(selected: Bool) -> LinearGradient {
+        let tint = selected ? NellPalette.primary : NellPalette.sleep
+        return LinearGradient(colors: [tint.opacity(selected ? 0.45 : 0.23), tint.opacity(0.025)],
+                              startPoint: .top, endPoint: .bottom)
+    }
+
     @ViewBuilder
     private var performancePlot: some View {
         let plotted = sessions.filter { metric.value($0) != nil }
@@ -110,6 +118,17 @@ struct NellExerciseHistoryView: View {
             // Discrete workouts only. An interpolated line would imply measurements between sessions.
             Chart(Array(plotted.reversed())) { session in
                 if let amount = metric.value(session) {
+                    BarMark(x: .value("Date", session.date),
+                            yStart: .value(metric.unit, 0.0), yEnd: .value(metric.unit, amount),
+                            width: .fixed(16))
+                        .foregroundStyle(columnGradient(selected: session.id == focus.id))
+                        .accessibilityHidden(true)
+                    if session.id == focus.id {
+                        PointMark(x: .value("Date", session.date), y: .value(metric.unit, amount))
+                            .foregroundStyle(NellPalette.primary.opacity(0.18))
+                            .symbolSize(490)
+                            .accessibilityHidden(true)
+                    }
                     PointMark(x: .value("Date", session.date), y: .value(metric.unit, amount))
                         .foregroundStyle(session.id == focus.id ? NellPalette.primary : NellPalette.sleep)
                         .symbolSize(session.id == focus.id ? 100 : 48)
@@ -117,7 +136,7 @@ struct NellExerciseHistoryView: View {
                         .accessibilityValue("\(amount.formatted()) \(metric.unit)")
                 }
             }
-            .chartXScale(range: .plotDimension(startPadding: 10, endPadding: 10))
+            .chartXScale(range: .plotDimension(startPadding: 16, endPadding: 16))
             .chartXSelection(value: $selectedDate)
             .chartXAxis(.hidden)
             .chartYAxis {

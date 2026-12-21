@@ -20,7 +20,7 @@ struct NellLogSheetView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: NellLayout.sectionSpacing) {
-                    header
+                    NellCompanionStage(pose: .steady, size: 96) { header }
                     categoryGrid
 
                     if selectedCategory?.supportsNaturalLanguage == true {
@@ -31,7 +31,7 @@ struct NellLogSheetView: View {
                 }
                 .padding(NellLayout.screenPadding)
             }
-            .background(Theme.GradientToken.grouped)
+            .background(NellAtmosphere())
             .tint(NellPalette.primary)
             .protectDraft(hasDescriptions, closeTitle: "Done")
             .navigationDestination(for: NellLogDestination.self) { destination in
@@ -99,7 +99,7 @@ struct NellLogSheetView: View {
             }
             .padding(Theme.Spacing.md)
             .frame(maxWidth: .infinity, minHeight: 152, alignment: .topLeading)
-            .nellSurface(tint: selectedCategory == category ? category.tint : .clear)
+            .nellGlassCard(tint: category.tint, interactive: true)
             .overlay {
                 if selectedCategory == category {
                     RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)

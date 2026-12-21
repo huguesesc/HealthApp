@@ -171,22 +171,33 @@ struct NellNutritionWeekView: View {
         let maximum = values.compactMap(\.total).max() ?? 0
         let totals = NellNutritionMetric(values.map(\.total))
         NellScreen {
-            NellSectionHeader(title: "7-day nutrition", subtitle: "Understand what you recorded over time, without assuming complete intake.")
+            NellCompanionStage(pose: .nutrition, size: 82, tint: metric.tint) {
+                NellSectionHeader(title: "7-day nutrition", subtitle: "Understand what you recorded over time, without assuming complete intake.")
+            }
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     DatePicker("Week ending", selection: $endDate, in: ...Date.now, displayedComponents: .date)
                     if typeSize >= .xLarge {
                         nutrientPicker.pickerStyle(.menu)
                     } else {
-                        nutrientPicker.pickerStyle(.segmented)
+                        NellMetricSegments(label: "Nutrient", values: NellTrendMetric.allCases,
+                                           selection: $metric, tint: metric.tint)
                     }
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text(totals.formatted(unit: metric.unit))
-                            .font(Theme.FontToken.metric)
-                            .foregroundStyle(NellPalette.textPrimary)
-                        Text("Recorded \(metric.rawValue.lowercased()) across \(totals.recordedCount) of 7 days")
-                            .font(Theme.FontToken.secondaryBody)
-                            .foregroundStyle(NellPalette.textSecondary)
+                    NellAdaptiveRow {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                            Text(totals.formatted(unit: metric.unit))
+                                .font(Theme.FontToken.metric)
+                                .foregroundStyle(NellPalette.textPrimary)
+                            Text("Recorded \(metric.rawValue.lowercased()) across \(totals.recordedCount) of 7 days")
+                                .font(Theme.FontToken.secondaryBody)
+                                .foregroundStyle(NellPalette.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                        NellProgressRing(progress: Double(totals.recordedCount) / 7,
+                                         lineWidth: 5, tint: metric.tint,
+                                         centreText: "\(totals.recordedCount)/7")
+                            .frame(width: 58, height: 58)
+                            .accessibilityHidden(true)
                     }
                     Divider()
                     ForEach(days) { day in

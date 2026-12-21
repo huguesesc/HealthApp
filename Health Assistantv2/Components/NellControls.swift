@@ -19,6 +19,12 @@ struct NellPrimaryButtonStyle: ButtonStyle {
                 ),
                 in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .clear],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
             .scaleEffect(reduceMotion || !configuration.isPressed
                 ? 1
                 : Theme.Motion.buttonPressedScale)
@@ -157,10 +163,7 @@ struct NellStatusChip: View {
         .foregroundStyle(tone.colour)
         .padding(.horizontal, Theme.Spacing.sm)
         .padding(.vertical, 6)
-        .background(
-            tone.colour.opacity(0.08),
-            in: RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous)
-        )
+        .nellGlassPill(tint: tone.colour)
         .accessibilityElement(children: .combine)
     }
 }
@@ -187,7 +190,15 @@ struct NellIconBadge: View {
             .font(.system(size: size * 0.47, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: size * 0.35, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: size * 0.38, style: .continuous)
+                    .fill(LinearGradient(colors: [tint.opacity(0.17), tint.opacity(0.045)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: size * 0.38, style: .continuous)
+                            .strokeBorder(tint.opacity(0.16), lineWidth: 0.75)
+                    }
+            }
             .accessibilityHidden(true)
     }
 }
@@ -208,9 +219,57 @@ struct NellBarStyle: ProgressViewStyle {
                             .fill(LinearGradient(colors: [tint.opacity(0.84), tint],
                                                  startPoint: .leading, endPoint: .trailing))
                             .frame(width: geometry.size.width * fraction)
+                            .overlay(alignment: .trailing) {
+                                if geometry.size.width * fraction > 8 {
+                                    Circle().fill(.white.opacity(0.86)).frame(width: 4, height: 4)
+                                        .padding(.trailing, 2)
+                                }
+                            }
+                            .shadow(color: tint.opacity(0.32), radius: 3, y: 1)
                         Spacer(minLength: 0)
                     }
                 }
             }
+    }
+}
+
+/// Hosts supply a native menu for larger Dynamic Type sizes.
+struct NellMetricSegments<Metric: Hashable & RawRepresentable>: View where Metric.RawValue == String {
+    let label: String
+    let values: [Metric]
+    @Binding var selection: Metric
+    var tint: Color = NellPalette.primary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(values, id: \.self) { value in
+                let selected = selection == value
+                Button {
+                    selection = value
+                } label: {
+                    Text(value.rawValue)
+                        .font(.system(.footnote, design: .rounded).weight(.semibold))
+                        .minimumScaleFactor(0.84)
+                        .foregroundStyle(selected ? NellPalette.onPrimary : NellPalette.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: NellLayout.minimumTouchTarget)
+                        .background {
+                            if selected {
+                                Capsule().fill(tint)
+                                    .shadow(color: tint.opacity(0.26), radius: 4, y: 2)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .nellGlassPill(tint: tint)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selection)
+        .sensoryFeedback(.selection, trigger: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
     }
 }

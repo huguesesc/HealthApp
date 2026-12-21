@@ -49,7 +49,7 @@ struct NellScreen<Content: View>: View {
             .frame(maxWidth: 700, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Theme.GradientToken.screen)
+        .background(NellAtmosphere())
     }
 }
 
@@ -90,7 +90,7 @@ struct NellFeaturedCard<Content: View>: View {
         content
             .padding(Theme.Spacing.screen)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .nellSurface(radius: NellLayout.featuredRadius, tint: tint)
+            .nellGlassHero(tint: tint)
             .contentShape(RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous))
     }
 }
@@ -178,7 +178,7 @@ struct NellMetricTile: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(spacing: Theme.Spacing.xs) {
                 if let systemImage {
-                    NellIconBadge(symbol: systemImage, tint: tint, size: 30)
+                    NellIconBadge(symbol: systemImage, tint: tint, size: 28)
                 }
                 Text(title)
                     .font(Theme.FontToken.eyebrow)
@@ -195,13 +195,21 @@ struct NellMetricTile: View {
             if let detail {
                 Text(detail)
                     .font(Theme.FontToken.caption)
-                    .foregroundStyle(NellPalette.textTertiary)
+                    .foregroundStyle(NellPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .padding(Theme.Spacing.md)
+        .padding(14)
         .frame(maxWidth: .infinity, minHeight: 116, maxHeight: .infinity, alignment: .topLeading)
-        .nellSurface()
+        .background(alignment: .topTrailing) {
+            NellShellPattern(tint: tint)
+                .frame(width: 68, height: 58)
+                .clipShape(RoundedRectangle(cornerRadius: NellLayout.cardRadius))
+        }
+        .nellGlassCard(tint: tint)
         .accessibilityElement(children: .combine)
     }
 }
@@ -221,13 +229,24 @@ struct NellProgressRing: View {
             Circle()
                 .stroke(tint.opacity(0.13), lineWidth: lineWidth)
 
-            Circle()
-                .trim(from: 0, to: CGFloat(clampedProgress))
-                .stroke(
-                    AngularGradient(colors: [tint.opacity(0.78), tint, tint], center: .center),
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
+            if clampedProgress > 0 {
+                Circle()
+                    .trim(from: 0, to: CGFloat(clampedProgress))
+                    .stroke(
+                        AngularGradient(colors: [tint, Color.teal, tint, NellPalette.moss, tint], center: .center),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: tint.opacity(0.36), radius: 3)
+
+                GeometryReader { geometry in
+                    Circle()
+                        .fill(NellPalette.surface)
+                        .frame(width: lineWidth * 0.62, height: lineWidth * 0.62)
+                        .position(x: geometry.size.width / 2, y: 0)
+                        .rotationEffect(.degrees(360 * clampedProgress))
+                }
+            }
 
             if let centreText {
                 Text(centreText)
@@ -256,40 +275,93 @@ struct NellMiniBarChart: View {
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
             : AnyLayout(HStackLayout(alignment: .bottom, spacing: Theme.Spacing.xxs))
-        layout {
-            ForEach(days) { day in
-                VStack(spacing: Theme.Spacing.xxs) {
-                    if stacked {
-                        LabeledContent {
-                            Text("\(day.count)").monospacedDigit()
-                        } label: {
-                            Text(day.date, format: .dateTime.weekday(.abbreviated).day())
+        VStack(spacing: Theme.Spacing.xs) {
+            layout {
+                ForEach(days) { day in
+                    VStack(spacing: Theme.Spacing.xxs) {
+                        if stacked {
+                            LabeledContent {
+                                Text("\(day.count)").monospacedDigit()
+                            } label: {
+                                Text(day.date, format: .dateTime.weekday(.abbreviated).day())
+                            }
+                            ProgressView(value: Double(day.count), total: Double(maximum))
+                                .progressViewStyle(NellBarStyle(tint: tint))
+                        } else {
+                            Text("\(day.count)")
+                                .font(Theme.FontToken.eyebrow.monospacedDigit())
+                                .foregroundStyle(day.count == 0 ? NellPalette.textTertiary : tint)
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(LinearGradient(colors: [tint, .teal.opacity(0.68), tint.opacity(0.15)],
+                                                     startPoint: .top, endPoint: .bottom))
+                                .frame(width: 16, height: day.count == 0 ? 2 : 76 * CGFloat(day.count) / maximum)
+                                .overlay(alignment: .top) {
+                                    if day.count > 0 {
+                                        Capsule().fill(tint).frame(height: 5)
+                                            .shadow(color: tint.opacity(0.52), radius: 5)
+                                    }
+                                }
+                                .opacity(day.count == 0 ? 0.24 : 1)
                         }
-                        ProgressView(value: Double(day.count), total: Double(maximum))
-                            .progressViewStyle(NellBarStyle(tint: tint))
-                    } else {
-                        Text("\(day.count)")
-                            .font(Theme.FontToken.eyebrow.monospacedDigit())
-                            .foregroundStyle(day.count == 0 ? NellPalette.textTertiary : tint)
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(LinearGradient(colors: [tint, tint.opacity(0.76)],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .frame(width: 16, height: day.count == 0 ? 2 : 76 * CGFloat(day.count) / maximum)
-                            .opacity(day.count == 0 ? 0.24 : 1)
-                        Text(day.date, format: .dateTime.weekday(.narrow))
-                            .padding(.top, Theme.Spacing.xxs)
-                        Text(day.date, format: .dateTime.day())
-                            .foregroundStyle(NellPalette.textSecondary)
+                    }
+                    .font(Theme.FontToken.caption)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide).month().day().year()))
+                    .accessibilityValue(Text(day.count == 1 ? "1 workout" : "\(day.count) workouts"))
+                }
+            }
+            .background(alignment: .bottom) {
+                if !stacked {
+                    activityArea(maximum: maximum)
+                }
+            }
+            if !stacked {
+                HStack(spacing: Theme.Spacing.xxs) {
+                    ForEach(days) { day in
+                        VStack(spacing: Theme.Spacing.xxs) {
+                            Text(day.date, format: .dateTime.weekday(.narrow))
+                            Text(day.date, format: .dateTime.day())
+                                .foregroundStyle(NellPalette.textSecondary)
+                        }
+                        .font(Theme.FontToken.caption.monospacedDigit())
+                        .frame(maxWidth: .infinity)
                     }
                 }
-                .font(Theme.FontToken.caption)
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide).month().day().year()))
-                .accessibilityValue(Text(day.count == 1 ? "1 workout" : "\(day.count) workouts"))
+                .accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Recorded workouts by day")
+    }
+
+    // Equal-width calendar days only. Cubic segments meet with horizontal
+    // tangents so the area cannot overshoot the adjacent daily counts.
+    private func activityArea(maximum: CGFloat) -> some View {
+        let fractions = days.map { CGFloat($0.count) / maximum }
+        let gap = Theme.Spacing.xxs
+        return Canvas { context, size in
+            guard fractions.count > 1 else { return }
+            let pitch = (size.width + gap) / CGFloat(fractions.count)
+            let points = fractions.enumerated().map { index, fraction in
+                CGPoint(x: (CGFloat(index) + 0.5) * pitch - gap / 2, y: size.height * (1 - fraction))
+            }
+            guard let first = points.first, let last = points.last else { return }
+            var area = Path()
+            area.move(to: first)
+            for (left, right) in zip(points, points.dropFirst()) {
+                let mid = (left.x + right.x) / 2
+                area.addCurve(to: right, control1: CGPoint(x: mid, y: left.y),
+                              control2: CGPoint(x: mid, y: right.y))
+            }
+            area.addLine(to: CGPoint(x: last.x, y: size.height))
+            area.addLine(to: CGPoint(x: first.x, y: size.height))
+            area.closeSubpath()
+            context.fill(area, with: .linearGradient(Gradient(colors: [tint.opacity(0.22), .clear]),
+                                                     startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+        }
+        .frame(height: 76)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }

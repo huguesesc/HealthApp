@@ -24,7 +24,7 @@ struct NellAIConnectionView: View {
 
     var body: some View {
         NellScreen {
-            NellFeaturedCard(tint: NellPalette.primary) {
+            NellCompanionStage(pose: .guardian, size: 92) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Label(active?.provider.name ?? "Offline mode",
                           systemImage: active == nil ? "iphone" : "checkmark.shield")
@@ -429,7 +429,9 @@ struct NellAIUsageView: View {
 
     var body: some View {
         NellScreen {
-            NellSectionHeader(title: "AI usage", subtitle: "Your local estimate of Nell's API requests this UTC calendar month.")
+            NellCompanionStage(pose: .guardian, size: 86, tint: NellPalette.amber) {
+                NellSectionHeader(title: "AI usage", subtitle: "Your local estimate of Nell's API requests this UTC calendar month.")
+            }
             if failed {
                 NellEmptyState(title: "Usage unavailable", message: "Nell cannot safely read its usage ledger. Requests are blocked rather than resetting it.", systemImage: "exclamationmark.shield")
             } else if let ledger {
@@ -438,7 +440,7 @@ struct NellAIUsageView: View {
                         Text("Estimated provider cost").font(Theme.FontToken.eyebrow)
                             .foregroundStyle(NellPalette.textSecondary)
                         Text(dollars(reported)).font(Theme.FontToken.metric)
-                            .foregroundStyle(NellPalette.textPrimary)
+                            .foregroundStyle(NellPalette.primary)
                         Text("\(dollars(reserved)) additionally reserved or unconfirmed")
                             .font(Theme.FontToken.secondaryBody)
                             .foregroundStyle(NellPalette.textSecondary)

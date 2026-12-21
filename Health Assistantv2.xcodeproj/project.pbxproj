@@ -38,6 +38,8 @@
 		18C7B1112FF3E65A00218ACA /* ChatTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1012FF3E65A00218ACA /* ChatTypes.swift */; };
 		18C7B1122FF3E65A00218ACA /* ChatEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1022FF3E65A00218ACA /* ChatEngine.swift */; };
 		18C7B1132FF3E65A00218ACA /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1032FF3E65A00218ACA /* ChatView.swift */; };
+		8BC202612210000000000002 /* NellLiquidGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BC202612210000000000001 /* NellLiquidGlass.swift */; };
+		8BC202612210000000000004 /* NellTurtleArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BC202612210000000000003 /* NellTurtleArtwork.swift */; };
 		18C7B1142FF3E65A00218ACA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1042FF3E65A00218ACA /* Theme.swift */; };
 		18C7B1162FF3E65A00218ACA /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1152FF3E65A00218ACA /* SettingsView.swift */; };
 		18C7B1212FF3E65A00218ACA /* HealthKitImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1232FF3E65A00218ACA /* HealthKitImport.swift */; };
@@ -116,6 +118,8 @@
 		18C7B1012FF3E65A00218ACA /* ChatTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTypes.swift; sourceTree = "<group>"; };
 		18C7B1022FF3E65A00218ACA /* ChatEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatEngine.swift; sourceTree = "<group>"; };
 		18C7B1032FF3E65A00218ACA /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		8BC202612210000000000001 /* NellLiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellLiquidGlass.swift; sourceTree = "<group>"; };
+		8BC202612210000000000003 /* NellTurtleArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellTurtleArtwork.swift; sourceTree = "<group>"; };
 		18C7B1042FF3E65A00218ACA /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		18C7B1152FF3E65A00218ACA /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		18C7B1232FF3E65A00218ACA /* HealthKitImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitImport.swift; sourceTree = "<group>"; };
@@ -330,6 +334,8 @@
 			children = (
 				180AD8732FF3E65A00218ACA /* AppGroup.swift */,
 				180AD8742FF3E65A00218ACA /* String+Trim.swift */,
+				8BC202612210000000000001 /* NellLiquidGlass.swift */,
+				8BC202612210000000000003 /* NellTurtleArtwork.swift */,
 				18C7B1042FF3E65A00218ACA /* Theme.swift */,
 			);
 			path = Shared;
@@ -582,6 +588,8 @@
 				18C7B1112FF3E65A00218ACA /* ChatTypes.swift in Sources */,
 				18C7B1122FF3E65A00218ACA /* ChatEngine.swift in Sources */,
 				18C7B1132FF3E65A00218ACA /* ChatView.swift in Sources */,
+				8BC202612210000000000002 /* NellLiquidGlass.swift in Sources */,
+				8BC202612210000000000004 /* NellTurtleArtwork.swift in Sources */,
 				18C7B1142FF3E65A00218ACA /* Theme.swift in Sources */,
 				18C7B1162FF3E65A00218ACA /* SettingsView.swift in Sources */,
 				18C7B1212FF3E65A00218ACA /* HealthKitImport.swift in Sources */,

@@ -226,7 +226,7 @@ struct ActiveWorkoutView: View {
                 .padding(.vertical, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.section)
             }
-            .background(Theme.GradientToken.screen)
+            .background(NellAtmosphere())
         }
         .navigationTitle(session.titleSnapshot)
         .navigationBarTitleDisplayMode(.inline)
@@ -345,6 +345,7 @@ struct ActiveWorkoutView: View {
                 Text(stepProgressText)
                     .font(Theme.FontToken.secondaryBody.weight(.semibold).monospacedDigit())
                     .foregroundStyle(NellPalette.textSecondary)
+                NellPortrait(pose: session.restStartedAt == nil ? .training : .resting, size: 68)
             }
 
             ProgressView(value: session.progressFraction)
@@ -365,22 +366,28 @@ struct ActiveWorkoutView: View {
             .foregroundStyle(NellPalette.textSecondary)
 
             if session.isResumable {
-                NellAdaptiveRow(spacing: Theme.Spacing.screen) {
-                    Button {
-                        showingMusic = true
-                    } label: {
-                        Label("Music", systemImage: "music.note")
-                            .frame(minHeight: 44)
+                NellGlassGroup {
+                    NellAdaptiveRow(spacing: Theme.Spacing.xs) {
+                        Button {
+                            showingMusic = true
+                        } label: {
+                            Label("Music", systemImage: "music.note")
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .nellGlassPill(interactive: true)
+                        }
+                        .accessibilityIdentifier("active.music")
+                        Button {
+                            showingLiveActivitySettings = true
+                        } label: {
+                            Label("Lock Screen", systemImage: "lock.rectangle")
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .nellGlassPill(interactive: true)
+                        }
+                        .accessibilityIdentifier("active.liveActivity")
+                        Spacer(minLength: 0)
                     }
-                    .accessibilityIdentifier("active.music")
-                    Button {
-                        showingLiveActivitySettings = true
-                    } label: {
-                        Label("Lock Screen", systemImage: "lock.rectangle")
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("active.liveActivity")
-                    Spacer(minLength: 0)
                 }
                 .font(Theme.FontToken.secondaryBody.weight(.medium))
                 .foregroundStyle(NellPalette.primary)
@@ -388,7 +395,7 @@ struct ActiveWorkoutView: View {
             }
         }
         .padding(Theme.Spacing.md)
-        .nellSurface(radius: NellLayout.featuredRadius, tint: NellPalette.primary)
+        .nellGlassHero()
     }
 
     private var stepProgressText: String {
@@ -421,7 +428,7 @@ struct ActiveWorkoutView: View {
     private func restCard(now: Date) -> some View {
         let remaining = session.remainingRestSeconds(at: now) ?? 0
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            NellAdaptiveRow {
                 Label(
                     remaining == 0 ? "Rest complete" : (session.status == .paused ? "Rest paused" : "Rest remaining"),
                     systemImage: remaining == 0 ? "checkmark.circle" : "pause.circle"
@@ -464,7 +471,8 @@ struct ActiveWorkoutView: View {
                 .disabled(session.status != .inProgress)
             }
         }
-        .card()
+        .padding(Theme.Spacing.md)
+        .nellGlassCard(tint: NellPalette.amberInk)
     }
 
     private var navigationControls: some View {
@@ -680,12 +688,14 @@ private struct ActiveWorkoutStepCard: View {
         VStack(alignment: .leading, spacing: 10) {
             NellAdaptiveRow {
                 Text("Set \(min(step.completedSets + 1, step.plannedSetCount)) of \(step.plannedSetCount)")
-                    .font(.headline)
+                    .font(Theme.FontToken.cardTitle.monospacedDigit())
                 Spacer()
                 Text("\(step.completedSets) completed")
                     .font(.caption)
                     .foregroundStyle(NellPalette.textSecondary)
             }
+            .padding(Theme.Spacing.sm)
+            .nellGlassCard(radius: Theme.Radius.button, tint: NellPalette.training)
 
             if step.type.supportsReps {
                 previousSetCard

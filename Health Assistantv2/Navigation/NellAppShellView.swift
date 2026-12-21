@@ -15,7 +15,7 @@ struct NellAppShellView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Theme.GradientToken.screen
+            NellAtmosphere()
                 .ignoresSafeArea()
 
             selectedContent
@@ -149,25 +149,35 @@ private struct NellTabBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            standardTab(.today)
-            standardTab(.log)
-            coachTab
-            standardTab(.nutrition)
-            standardTab(.train)
+        NellGlassGroup {
+            HStack(alignment: .bottom, spacing: 8) {
+                HStack(spacing: 0) {
+                    standardTab(.today)
+                    standardTab(.log)
+                }
+                .padding(5)
+                .nellGlassPill()
+
+                coachTab
+
+                HStack(spacing: 0) {
+                    standardTab(.nutrition)
+                    standardTab(.train)
+                }
+                .padding(5)
+                .nellGlassPill()
+            }
         }
-        .padding(.vertical, Theme.Spacing.xs)
-        .frame(minHeight: Theme.Size.tabBarHeight)
-        .padding(.horizontal, Theme.Spacing.xs)
+        .frame(maxWidth: 540)
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 5)
+        .sensoryFeedback(.selection, trigger: selection)
         .background {
-            NellPalette.surface
+            LinearGradient(colors: [.clear, NellPalette.background.opacity(0.94)],
+                           startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
-                .shadow(color: Color.black.opacity(0.06), radius: 10, y: -3)
-        }
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(NellPalette.border)
-                .frame(height: Theme.Border.standard)
+                .allowsHitTesting(false)
         }
     }
 
@@ -182,10 +192,14 @@ private struct NellTabBar: View {
             VStack(spacing: Theme.Spacing.xxs) {
                 Image(systemName: selection == section ? section.selectedSymbol : section.symbol)
                     .font(.system(size: Theme.Size.tabIcon, weight: selection == section ? .semibold : .medium))
-                    .frame(width: 44, height: Theme.Size.coachTabDiameter)
+                    .frame(width: 38, height: 27)
+                    .foregroundStyle(section == .log ? NellPalette.onPrimary :
+                        (selection == section ? NellPalette.primary : NellPalette.textSecondary))
                     .background {
-                        if selection == section {
-                            Capsule().fill(NellPalette.primary.opacity(0.13))
+                        if section == .log {
+                            Capsule().fill(Theme.GradientToken.primary())
+                                .overlay { Capsule().strokeBorder(.white.opacity(0.42), lineWidth: 1) }
+                                .shadow(color: NellPalette.primary.opacity(0.32), radius: 4, y: 2)
                         }
                     }
                     .accessibilityHidden(true)
@@ -194,7 +208,14 @@ private struct NellTabBar: View {
             }
             .foregroundStyle(selection == section ? NellPalette.primary : NellPalette.textTertiary)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: NellLayout.minimumTouchTarget)
+            .frame(minHeight: 52)
+            .background {
+                if selection == section {
+                    Capsule().fill(NellPalette.primary.opacity(0.13))
+                        .overlay { Capsule().strokeBorder(NellPalette.primary.opacity(0.27), lineWidth: 1) }
+                        .shadow(color: NellPalette.primary.opacity(0.22), radius: 5)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -208,23 +229,27 @@ private struct NellTabBar: View {
         Button {
             select(.coach)
         } label: {
-            VStack(spacing: Theme.Spacing.xxs) {
-                NellAssetImage(asset: .coachMark)
-                    .clipShape(Circle())
-                    .frame(width: Theme.Size.coachTabDiameter, height: Theme.Size.coachTabDiameter)
-                    .background(selection == .coach ? NellPalette.primary.opacity(0.12) : Color.clear, in: Circle())
-                    .overlay {
-                        if selection == .coach {
-                            Circle().strokeBorder(NellPalette.primary, lineWidth: Theme.Border.coachKeyline)
-                        }
-                    }
-
+            VStack(spacing: 0) {
+                NellMascotView(pose: selection == .coach ? .welcoming : .steady)
+                    .frame(width: 46, height: 46)
+                    .accessibilityHidden(true)
                 tabLabel(.coach)
             }
-            .foregroundStyle(selection == .coach ? NellPalette.primary : NellPalette.textTertiary)
-            .frame(minHeight: NellLayout.minimumTouchTarget)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            .foregroundStyle(selection == .coach ? NellPalette.primary : NellPalette.textSecondary)
+            .frame(width: 70, height: 70)
+            .background(NellPalette.primary.opacity(selection == .coach ? 0.15 : 0.05), in: Circle())
+            .nellGlassPill(interactive: true)
+            .overlay {
+                Circle().strokeBorder(NellPalette.primary.opacity(selection == .coach ? 1 : 0.2),
+                                      lineWidth: selection == .coach ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+            .background {
+                Circle().fill(NellPalette.primary.opacity(0.25))
+                    .shadow(color: NellPalette.primary.opacity(0.38), radius: 12, y: 4)
+            }
+            .contentShape(Circle())
+            .padding(.bottom, 4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Nell")

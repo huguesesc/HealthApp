@@ -193,9 +193,13 @@ struct NellAppearanceSettingsView: View {
 struct NellPrivacySettingsView: View {
     var body: some View {
         Form {
-            Section("Local data") {
-                Label("Health, nutrition and training records are stored locally by default.", systemImage: "iphone")
-                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
+            NellCompanionStage(pose: .guardian, size: 88) {
+                NellSectionHeader(title: "Local data", subtitle: "Health, nutrition and training records are stored locally by default.")
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            Section {
                 Label("Connected service keys are stored in the device Keychain.", systemImage: "key.horizontal")
                     .labelStyle(NellSettingsLabelStyle(tint: NellPalette.sleep))
                 NavigationLink {
@@ -246,7 +250,7 @@ struct NellPrivacySettingsView: View {
         .listSectionSpacing(Theme.Spacing.section)
         .environment(\.defaultMinListRowHeight, 54)
         .scrollContentBackground(.hidden)
-        .background(Theme.GradientToken.grouped)
+        .background(NellAtmosphere())
         .navigationTitle("Privacy and Safety")
     }
 }

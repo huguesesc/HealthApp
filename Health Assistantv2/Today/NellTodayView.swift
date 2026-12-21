@@ -65,6 +65,11 @@ private struct NellTodayContent: View {
             insightCard
         }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
+                    .font(Theme.FontToken.eyebrow)
+                    .foregroundStyle(NellPalette.primary)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 NellSettingsLogoButton()
             }
@@ -72,31 +77,25 @@ private struct NellTodayContent: View {
     }
 
     private var greetingHeader: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.md) {
+        NellCompanionStage(pose: .welcoming, size: 136) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
-                    .font(Theme.FontToken.eyebrow)
-                    .tracking(0.6)
-                    .foregroundStyle(NellPalette.primary)
-
                 Text(greetingTitle)
-                    .font(Theme.FontToken.largeScreenTitle)
+                    .font(.system(.largeTitle, design: .rounded).bold())
                     .foregroundStyle(NellPalette.textPrimary)
-
+                    .accessibilityAddTraits(.isHeader)
                 Text(todayHeadline)
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
-            }
-
-            Spacer(minLength: 0)
-
-            if !dynamicTypeSize.isAccessibilitySize {
-                NellMascotView(pose: .wave)
-                    .frame(width: 60, height: 60)
-                    .background(NellPalette.nutrition.opacity(0.08), in: Circle())
+                if streak > 0 {
+                    Label(streakTitle(streak), systemImage: "flame.fill")
+                        .font(Theme.FontToken.eyebrow.monospacedDigit())
+                        .foregroundStyle(NellPalette.amberInk)
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 9)
+                        .background(NellPalette.surface, in: Capsule())
+                }
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var health: HealthSync { .shared }
@@ -185,8 +184,7 @@ private struct NellTodayContent: View {
 
             NellCard {
                 HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                    NellIconBadge(symbol: streak > 0 ? "flame.fill" : "leaf.fill",
-                                  tint: streak > 0 ? NellPalette.amber : NellPalette.primary)
+                    NellPortrait(pose: streak > 0 ? .celebrating : .steady, size: 66)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text(streakTitle(streak))
@@ -215,7 +213,7 @@ private struct NellTodayContent: View {
 
     private func resumeCard(_ session: ActiveWorkoutSession) -> some View {
         NavigationLink { NellActiveWorkoutContainerView(session: session) } label: {
-            NellFeaturedCard {
+            NellCard {
                 NellAdaptiveRow {
                     NellWorkoutProgressBadge(session: session)
 

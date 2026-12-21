@@ -179,7 +179,8 @@ struct NellDevicePrivacyView: View {
 
     var body: some View {
         NellScreen {
-            NellSectionHeader(title: "Screen privacy", subtitle: "Control access to your health information on this device.")
+            NellMascotHero(pose: .guardian, title: "Screen privacy",
+                           message: "Control access to your health information on this device.")
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Label("App switcher protection", systemImage: "rectangle.on.rectangle.slash")

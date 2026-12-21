@@ -9,7 +9,11 @@ struct NellEmptyState: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.md) {
-            NellIconBadge(symbol: systemImage, size: 56)
+            NellPortrait(pose: .steady, size: 100)
+                .overlay(alignment: .bottomTrailing) {
+                    NellIconBadge(symbol: systemImage, size: 30)
+                        .background(NellPalette.surface, in: Circle())
+                }
 
             VStack(spacing: Theme.Spacing.xs) {
                 Text(title)
@@ -31,7 +35,7 @@ struct NellEmptyState: View {
         }
         .padding(Theme.Spacing.screen)
         .frame(maxWidth: .infinity)
-        .nellSurface(radius: NellLayout.featuredRadius)
+        .nellGlassHero()
         .accessibilityElement(children: .combine)
     }
 }
@@ -119,11 +123,7 @@ struct NellCoachSuggestionCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            NellCoachMark()
-                .foregroundStyle(NellPalette.primary)
-                .frame(width: 34, height: 34)
-                .padding(7)
-                .background(NellPalette.primary.opacity(0.10), in: Circle())
+            NellPortrait(pose: .coaching, size: 62)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(title)
@@ -157,27 +157,9 @@ struct NellMascotHero: View {
     let message: String
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.md) {
-            NellMascotView(pose: pose)
-                .frame(width: 96, height: 96)
-
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(title)
-                    .font(Theme.FontToken.sectionTitle)
-                    .foregroundStyle(NellPalette.textPrimary)
-                Text(message)
-                    .lineSpacing(3)
-                    .font(Theme.FontToken.secondaryBody)
-                    .foregroundStyle(NellPalette.textSecondary)
-            }
-
-            Spacer(minLength: 0)
+        NellCompanionStage(pose: pose) {
+            NellSectionHeader(title: title, subtitle: message)
         }
-        .padding(Theme.Spacing.md)
-        .background(
-            NellPalette.elevatedSurface,
-            in: RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous)
-        )
     }
 }
 

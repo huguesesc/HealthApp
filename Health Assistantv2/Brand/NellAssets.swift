@@ -77,6 +77,14 @@ enum NellMascotPose: String, CaseIterable, Identifiable, Sendable {
     case progress
     case balance
     case success
+    case guardian
+
+    static let welcoming = Self.wave
+    static let steady = Self.balance
+    static let coaching = Self.thoughtful
+    static let energized = Self.training
+    static let celebrating = Self.success
+    static let resting = Self.recovery
 
     var id: String { rawValue }
 
@@ -88,7 +96,7 @@ enum NellMascotPose: String, CaseIterable, Identifiable, Sendable {
         case .training: return .mascotTraining
         case .recovery: return .mascotRecovery
         case .progress: return .mascotProgress
-        case .balance: return .mascotBalance
+        case .balance, .guardian: return .mascotBalance
         case .success: return .mascotSuccess
         }
     }
@@ -133,18 +141,5 @@ struct NellAssetImage: View {
                     .padding(20)
             }
         }
-    }
-}
-
-struct NellMascotView: View {
-    let pose: NellMascotPose
-    var contentMode: ContentMode = .fit
-
-    var body: some View {
-        NellAssetImage(
-            asset: pose.asset,
-            contentMode: contentMode,
-            accessibilityLabel: "\(NellBrand.mascotAccessibilityLabel), \(pose.rawValue) pose"
-        )
     }
 }

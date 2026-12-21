@@ -9,6 +9,13 @@ struct SleepEntryView: View {
 
     var body: some View {
         Form {
+            NellCompanionStage(pose: .resting, size: 88, tint: NellPalette.sleep) {
+                NellSectionHeader(title: "Rest and recovery", subtitle: "Log your sleep, a nap or how you felt on waking.")
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
             if submission.saved {
                 Section {
                     Label("Sleep saved", systemImage: "checkmark.circle")
@@ -60,6 +67,8 @@ struct SleepEntryView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(NellAtmosphere())
         .navigationTitle("Sleep")
         .onChange(of: draft) { submission.clearMessage() }
         .protectDraft(!submission.saved && draft != NellSleepDraft(), message: submission.message)

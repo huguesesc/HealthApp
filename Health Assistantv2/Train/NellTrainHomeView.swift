@@ -12,15 +12,16 @@ struct NellTrainHomeView: View {
 
     var body: some View {
         NellScreen {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("Train")
-                    .font(Theme.FontToken.largeScreenTitle)
-                    .foregroundStyle(NellPalette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("Plans, workouts and movement feedback")
-                    .font(Theme.FontToken.secondaryBody)
-                    .foregroundStyle(NellPalette.textSecondary)
+            NellCompanionStage(pose: .energized, size: 110, tint: NellPalette.training) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Train")
+                        .font(Theme.FontToken.largeScreenTitle)
+                        .foregroundStyle(NellPalette.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Plans, workouts and movement feedback")
+                        .font(Theme.FontToken.secondaryBody)
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
             }
 
             if let session = resumableSession {
@@ -68,7 +69,7 @@ struct NellTrainHomeView: View {
         NavigationLink {
             NellActiveWorkoutContainerView(session: session)
         } label: {
-            NellFeaturedCard {
+            NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     NellAdaptiveRow {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -102,10 +103,9 @@ struct NellTrainHomeView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Theme.Spacing.sm)
                         .frame(minHeight: NellLayout.primaryButtonHeight)
-                        .background(
-                            Theme.GradientToken.primary(),
-                            in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
-                        )
+                        .background(Theme.GradientToken.primary(), in: Capsule())
+                        .padding(4)
+                        .nellGlassPill(interactive: true)
                 }
             }
         }

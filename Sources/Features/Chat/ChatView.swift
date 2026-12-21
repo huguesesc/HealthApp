@@ -105,7 +105,6 @@ struct ChatView: View {
                 .padding(.horizontal, NellLayout.screenPadding)
                 .padding(.vertical, Theme.Spacing.xs)
             }
-            .background(Theme.GradientToken.screen)
             .task {
                 await Task.yield()
                 if !Task.isCancelled, !engine.items.isEmpty, engine.availability.grant != nil {
@@ -239,12 +238,11 @@ private struct ChatEmptyState: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            NellCoachMark()
-                .frame(width: 34, height: 34)
-                .foregroundStyle(NellPalette.primary)
-            Text("Tell me what you need")
-                .font(Theme.FontToken.navigationTitle)
-                .foregroundStyle(NellPalette.textPrimary)
+            NellCompanionStage(pose: .coaching, size: 136) {
+                Text("Tell me what you need")
+                    .font(Theme.FontToken.navigationTitle)
+                    .foregroundStyle(NellPalette.textPrimary)
+            }
             Text("Tap a suggestion to send it to \(grant.provider.name). Chat can include up to four earlier exchanges and their tool results. Older messages stay visible here.")
                 .font(.subheadline)
                 .foregroundStyle(NellPalette.textSecondary)
@@ -260,7 +258,10 @@ private struct ChatEmptyState: View {
                             .padding(.horizontal, Theme.Spacing.sm)
                             .padding(.vertical, Theme.Spacing.xs)
                             .frame(maxWidth: .infinity, minHeight: NellLayout.minimumTouchTarget, alignment: .leading)
-                            .background(NellPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
+                            .background(alignment: .trailing) {
+                                NellShellPattern(tint: NellPalette.moss).frame(width: 54, height: 40)
+                            }
+                            .nellGlassCard(radius: Theme.Radius.button, tint: NellPalette.moss, interactive: true)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(NellPalette.moss)
@@ -268,7 +269,6 @@ private struct ChatEmptyState: View {
                 }
             }
         }
-        .card()
         .padding(.top, 12)
     }
 }

@@ -149,13 +149,11 @@ struct NellActiveWorkoutContainerView: View {
 
     private var completionOverlay: some View {
         ZStack {
-            Theme.GradientToken.screen
-                .ignoresSafeArea()
+            NellAtmosphere()
 
             ScrollView {
                 VStack(spacing: NellLayout.sectionSpacing) {
-                    NellMascotView(pose: .success)
-                        .frame(width: 96, height: 96)
+                    NellPortrait(pose: .celebrating, size: 148)
 
                     VStack(spacing: Theme.Spacing.xs) {
                         Text(session.isPlanResolved ? "Workout saved" : "Partial workout saved")

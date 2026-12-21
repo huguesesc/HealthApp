@@ -4,10 +4,10 @@ import UIKit
 /// Semantic colours resolve at display time, including inside sheets and previews.
 enum Theme {
     enum ColorToken {
-        static let brandPrimary = dynamic(light: 0x195944, dark: 0x91D6B7)
-        static let brandPrimaryHighlight = dynamic(light: 0x286D55, dark: 0xAFE4C8)
-        static let brandPrimaryPressed = dynamic(light: 0x123E32, dark: 0x76B99C)
-        static let brandSecondary = dynamic(light: 0x885013, dark: 0xEEC17B)
+        static let brandPrimary = dynamic(light: 0x00594F, dark: 0x72E7C3)
+        static let brandPrimaryHighlight = dynamic(light: 0x087064, dark: 0xA5F4D6)
+        static let brandPrimaryPressed = dynamic(light: 0x003F39, dark: 0x76B99C)
+        static let brandSecondary = dynamic(light: 0x88470B, dark: 0xFFCA7C)
         static let onBrandPrimary = dynamic(light: 0xFFFFFF, dark: 0x10241E)
         static let onDestructive = dynamic(light: 0xFFFFFF, dark: 0x291419)
         static let amberInk = brandSecondary
@@ -17,16 +17,16 @@ enum Theme {
         static let warning = dynamic(light: 0x804B0E, dark: 0xF3C47F)
         static let destructive = dynamic(light: 0xA32D48, dark: 0xFF97A8)
 
-        static let backgroundGlow = dynamic(light: 0xF0F4EF, dark: 0x151C1E)
-        static let backgroundPrimary = dynamic(light: 0xF8F7F3, dark: 0x101215)
-        static let backgroundSecondary = dynamic(light: 0xF3F2EE, dark: 0x131518)
-        static let surfacePrimary = dynamic(light: 0xFFFFFF, dark: 0x1E2228)
-        static let surfaceSecondary = dynamic(light: 0xF1F4F2, dark: 0x2A3038)
-        static let surfaceHighlight = dynamic(light: 0xFFFFFF, dark: 0x23282F)
+        static let backgroundGlow = dynamic(light: 0xE2F5EF, dark: 0x0C2023)
+        static let backgroundPrimary = dynamic(light: 0xFBF8EF, dark: 0x070F13)
+        static let backgroundSecondary = dynamic(light: 0xF0F5EF, dark: 0x0C161B)
+        static let surfacePrimary = dynamic(light: 0xFFFFFF, dark: 0x122228)
+        static let surfaceSecondary = dynamic(light: 0xF1F4F2, dark: 0x21343A)
+        static let surfaceHighlight = dynamic(light: 0xFFFFFF, dark: 0x192D33)
         static let border = dynamic(light: 0xD5DED8, dark: 0x454C56)
-        static let textPrimary = dynamic(light: 0x172521, dark: 0xF3F4F1)
-        static let textSecondary = dynamic(light: 0x465550, dark: 0xCBD1D7)
-        static let textTertiary = dynamic(light: 0x56655F, dark: 0xAFBAC5)
+        static let textPrimary = dynamic(light: 0x092E2B, dark: 0xF3F4F1)
+        static let textSecondary = dynamic(light: 0x314C4A, dark: 0xD1E4E1)
+        static let textTertiary = dynamic(light: 0x405855, dark: 0xB4C9CB)
 
         private static func dynamic(light: UInt32, dark: UInt32) -> Color {
             Color(uiColor: UIColor { traits in
@@ -91,9 +91,9 @@ enum Theme {
     }
 
     enum FontToken {
-        static let largeScreenTitle = Font.system(.title, design: .default).weight(.bold)
+        static let largeScreenTitle = Font.system(.title, design: .rounded).weight(.bold)
         static let navigationTitle = Font.title2.weight(.bold)
-        static let sectionTitle = Font.title3.weight(.semibold)
+        static let sectionTitle = Font.system(.title3, design: .rounded).weight(.bold)
         static let cardTitle = Font.headline
         static let body = Font.body
         static let secondaryBody = Font.subheadline
@@ -112,7 +112,7 @@ enum Theme {
         static let sm: CGFloat = 12
         static let md: CGFloat = 16
         static let screen: CGFloat = 20
-        static let section: CGFloat = 24
+        static let section: CGFloat = 20
         static let xl: CGFloat = 32
         static let xxl: CGFloat = 40
     }
@@ -120,7 +120,7 @@ enum Theme {
     enum Radius {
         static let small: CGFloat = 12
         static let medium: CGFloat = 20
-        static let large: CGFloat = 24
+        static let large: CGFloat = 30
         static let button: CGFloat = 14
     }
 
@@ -181,19 +181,21 @@ private extension UIColor {
 private struct ElevatedSurface: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var opaque
     let radius: CGFloat
     let tint: Color
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let dark = scheme == .dark
+        let distinctEdge = opaque || contrast == .increased
         let edge = dark ? Color.white.opacity(0.15) : Theme.ColorToken.border.opacity(0.72)
         content.background {
             shape.fill(Theme.GradientToken.surface)
                 .overlay { shape.fill(Theme.GradientToken.featuredTint(tint)) }
                 .overlay {
-                    shape.strokeBorder(contrast == .increased ? Theme.ColorToken.textTertiary : edge,
-                                       lineWidth: contrast == .increased ? 1 : Theme.Border.standard)
+                    shape.strokeBorder(distinctEdge ? Theme.ColorToken.textTertiary : edge,
+                                       lineWidth: distinctEdge ? 1 : Theme.Border.standard)
                 }
                 .shadow(color: Color.black.opacity(dark ? Theme.Opacity.darkShadow : Theme.Opacity.lightShadow),
                         radius: 10, y: 4)

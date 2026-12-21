@@ -55,7 +55,7 @@ struct NellNutritionView: View {
     }
 
     private var header: some View {
-        NellAdaptiveRow(spacing: Theme.Spacing.md) {
+        NellAdaptiveRow(spacing: Theme.Spacing.xs) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text("Nutrition")
                     .font(Theme.FontToken.largeScreenTitle)
@@ -67,7 +67,8 @@ struct NellNutritionView: View {
                     .foregroundStyle(NellPalette.textSecondary)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
+            NellPortrait(pose: .nutrition, size: 84)
 
             Button {
                 showingMealEntry = true
@@ -77,42 +78,47 @@ struct NellNutritionView: View {
                     .frame(width: NellLayout.minimumTouchTarget, height: NellLayout.minimumTouchTarget)
                     .background(Theme.GradientToken.primary(), in: Circle())
                     .foregroundStyle(NellPalette.onPrimary)
+                    .padding(4)
+                    .nellGlassPill(interactive: true)
             }
             .accessibilityLabel("Log a meal")
             .accessibilityIdentifier("nutrition.logMeal")
         }
+        .padding(Theme.Spacing.sm)
+        .nellGlassHero(tint: NellPalette.nutrition)
     }
 
     private var dateSelector: some View {
-        NellCard(padding: Theme.Spacing.xs) {
-            VStack(spacing: Theme.Spacing.xs) {
-                HStack(spacing: 0) {
-                    Button { moveDay(-1) } label: {
-                        Image(systemName: "chevron.left")
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Previous day")
-                    Spacer(minLength: 0)
-                    DatePicker("Diary date", selection: Binding(
-                        get: { selectedDate }, set: { selectedDate = $0 }
-                    ), in: ...Date.now, displayedComponents: .date)
-                        .labelsHidden()
-                        .accessibilityIdentifier("nutrition.date")
-                    Spacer(minLength: 0)
-                    Button { moveDay(1) } label: {
-                        Image(systemName: "chevron.right")
-                            .frame(width: 44, height: 44)
-                    }
-                    .disabled(isToday)
-                    .accessibilityLabel("Next day")
+        VStack(spacing: Theme.Spacing.xs) {
+            HStack(spacing: 0) {
+                Button { moveDay(-1) } label: {
+                    Image(systemName: "chevron.left")
+                        .frame(width: 44, height: 44)
                 }
-                .tint(NellPalette.primary)
-                if !isToday {
-                    Button("Back to today") { selectedDate = .now }
-                        .font(Theme.FontToken.secondaryBody.weight(.semibold))
+                .accessibilityLabel("Previous day")
+                Spacer(minLength: 0)
+                DatePicker("Diary date", selection: Binding(
+                    get: { selectedDate }, set: { selectedDate = $0 }
+                ), in: ...Date.now, displayedComponents: .date)
+                    .labelsHidden()
+                    .accessibilityIdentifier("nutrition.date")
+                Spacer(minLength: 0)
+                Button { moveDay(1) } label: {
+                    Image(systemName: "chevron.right")
+                        .frame(width: 44, height: 44)
                 }
+                .disabled(isToday)
+                .accessibilityLabel("Next day")
+            }
+            .tint(NellPalette.primary)
+            if !isToday {
+                Button("Back to today") { selectedDate = .now }
+                    .font(Theme.FontToken.secondaryBody.weight(.semibold))
             }
         }
+        .padding(.horizontal, Theme.Spacing.xs)
+        .padding(.vertical, 4)
+        .nellGlassCard(radius: NellLayout.featuredRadius)
     }
 
     private func moveDay(_ offset: Int) {

@@ -136,12 +136,7 @@ struct NellSettingsLogoButton: View {
             NellShellBowlMark()
                 .frame(width: 32, height: 32)
                 .padding(6)
-                .background(NellPalette.surface, in: Circle())
-                .shadow(color: Color.black.opacity(0.06), radius: 5, y: 2)
-                .overlay {
-                    Circle()
-                        .stroke(NellPalette.border, lineWidth: Theme.Border.standard)
-                }
+                .nellGlassPill(interactive: true)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

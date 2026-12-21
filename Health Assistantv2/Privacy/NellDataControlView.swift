@@ -37,7 +37,7 @@ struct NellDataControlView: View {
 
     var body: some View {
         NellScreen {
-            NellFeaturedCard(tint: NellPalette.primary) {
+            NellCompanionStage(pose: .guardian, size: 96) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Label("Local health records", systemImage: "lock.shield")
                         .labelStyle(NellSettingsLabelStyle())
