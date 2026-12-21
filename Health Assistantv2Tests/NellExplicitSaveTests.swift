@@ -44,7 +44,8 @@ struct NellExplicitSaveTests {
     }
 
     @Test func openingAndDiscardingProfileNeverCreatesOrUpdatesARecord() throws {
-        let context = PersistenceController(inMemory: true).container.mainContext
+        let container = PersistenceController(inMemory: true).container
+        let context = ModelContext(container)
         let repo = HealthDataRepository(context: context)
         var edit = NellEdit(NellProfileDraft(try repo.existingProfileChecked()))
         edit.draft.notes = "Draft only"
@@ -69,7 +70,8 @@ struct NellExplicitSaveTests {
     }
 
     @Test func profileFailureKeepsDraftAndRetryPreservesOtherProfileFields() throws {
-        let context = PersistenceController(inMemory: true).container.mainContext
+        let container = PersistenceController(inMemory: true).container
+        let context = ModelContext(container)
         let profile = HealthProfile(primaryGoal: .custom)
         profile.goalDetail = "  Keep verbatim  "
         context.insert(profile)
@@ -112,7 +114,8 @@ struct NellExplicitSaveTests {
     }
 
     @Test func locationChangesStayTogetherIncludingArchiveAndChildRemoval() throws {
-        let context = PersistenceController(inMemory: true).container.mainContext
+        let container = PersistenceController(inMemory: true).container
+        let context = ModelContext(container)
         let repo = HealthDataRepository(context: context)
         let home = WorkoutLocation(name: "Home")
         context.insert(home)
