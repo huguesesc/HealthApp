@@ -174,7 +174,7 @@ struct ActiveWorkoutView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     workoutHeader(now: timeline.date)
                     if feedbackSaved {
                         Label("Movement feedback saved", systemImage: "checkmark.circle")
@@ -222,8 +222,9 @@ struct ActiveWorkoutView: View {
                         finishCard
                     }
                 }
-                .padding()
-                .padding(.bottom, 24)
+                .padding(.horizontal, NellLayout.screenPadding)
+                .padding(.vertical, Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.section)
             }
             .background(Theme.GradientToken.screen)
         }
@@ -327,11 +328,12 @@ struct ActiveWorkoutView: View {
     }
 
     private func workoutHeader(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            NellAdaptiveRow {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.executionLabel)
-                        .font(.caption.weight(.semibold))
+                        .font(Theme.FontToken.eyebrow)
+                        .tracking(0.5)
                         .foregroundStyle(Theme.moss)
                     Text(activeClockLabel(session.elapsedSeconds(at: now)))
                         .font(Theme.FontToken.metric)
@@ -341,17 +343,17 @@ struct ActiveWorkoutView: View {
                 .accessibilityLabel("Elapsed \(activeClockLabel(session.elapsedSeconds(at: now))), \(session.executionLabel.lowercased())")
                 Spacer()
                 Text(stepProgressText)
-                    .font(.subheadline.weight(.medium))
+                    .font(Theme.FontToken.secondaryBody.weight(.semibold).monospacedDigit())
                     .foregroundStyle(NellPalette.textSecondary)
             }
 
             ProgressView(value: session.progressFraction)
-                .tint(Theme.evergreen)
+                .progressViewStyle(NellBarStyle())
                 .accessibilityLabel("Workout progress")
                 .accessibilityIdentifier("active.progress")
                 .accessibilityValue("\(Int(session.progressFraction * 100)) percent, \(stepProgressText)")
 
-            HStack(spacing: 12) {
+            NellAdaptiveRow {
                 if let location = session.locationNameSnapshot {
                     Label(location, systemImage: "mappin.and.ellipse")
                 }
@@ -360,10 +362,10 @@ struct ActiveWorkoutView: View {
                 }
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(NellPalette.textSecondary)
 
             if session.isResumable {
-                HStack(spacing: Theme.Spacing.md) {
+                NellAdaptiveRow(spacing: Theme.Spacing.screen) {
                     Button {
                         showingMusic = true
                     } label: {
@@ -385,7 +387,8 @@ struct ActiveWorkoutView: View {
                 .buttonStyle(.plain)
             }
         }
-        .card()
+        .padding(Theme.Spacing.md)
+        .nellSurface(radius: NellLayout.featuredRadius, tint: NellPalette.primary)
     }
 
     private var stepProgressText: String {
@@ -405,7 +408,7 @@ struct ActiveWorkoutView: View {
                     .font(.headline)
                 Text("Resume when you are ready. Elapsed workout time is not increasing.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
             Spacer()
             Button("Resume") { performWorkoutAction($failure) { try repo.resumeActiveWorkout(session) } }
@@ -428,7 +431,8 @@ struct ActiveWorkoutView: View {
                 Spacer()
                 if remaining > 0 {
                     Text(activeClockLabel(remaining))
-                        .font(.title2.monospacedDigit().weight(.semibold))
+                        .font(Theme.FontToken.tileValue)
+                        .foregroundStyle(NellPalette.amberInk)
                 }
             }
 
@@ -436,12 +440,12 @@ struct ActiveWorkoutView: View {
                 value: Double(max((session.restDurationSeconds ?? 1) - remaining, 0)),
                 total: Double(max(session.restDurationSeconds ?? 1, 1))
             )
-            .tint(NellPalette.amberInk)
+            .progressViewStyle(NellBarStyle(tint: NellPalette.amberInk))
             .accessibilityLabel(remaining == 0 ? "Rest complete" : "Rest countdown")
             .accessibilityValue(activeClockLabel(remaining))
             .accessibilityIdentifier("active.rest")
 
-            HStack {
+            NellAdaptiveRow(spacing: Theme.Spacing.xs) {
                 Button("-15 sec") {
                     performWorkoutAction($failure) { try repo.adjustRestTimer(for: session, by: -15) }
                 }
@@ -535,12 +539,12 @@ struct ActiveWorkoutView: View {
             }
             if let notes = session.notes, !notes.isEmpty {
                 Text(notes)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
 
             Text("\(session.steps.filter { $0.status == .completed }.count) completed · \(session.steps.filter { $0.status == .skipped }.count) skipped")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(NellPalette.textSecondary)
 
             Button("Done") { dismiss() }
                 .buttonStyle(.borderedProminent)
@@ -573,15 +577,18 @@ private struct ActiveWorkoutStepCard: View {
     private var isInteractive: Bool { session.status == .inProgress }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             stepHeader
 
             if let instruction = step.instruction, !instruction.isEmpty {
                 Text(instruction)
-                    .font(.subheadline)
+                    .font(Theme.FontToken.secondaryBody)
+                    .foregroundStyle(NellPalette.textSecondary)
+                    .lineSpacing(2)
             }
 
             plannedDetails
+            Divider()
 
             if let failedEdit {
                 Label(failedEdit.message, systemImage: "exclamationmark.triangle")
@@ -606,34 +613,29 @@ private struct ActiveWorkoutStepCard: View {
                   },
                   secondaryButton: .destructive(Text("Discard change")))
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Theme.evergreen.opacity(0.22), lineWidth: 1)
-        }
     }
 
     private var stepHeader: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: step.type.systemImage)
-                .font(.title2)
-                .foregroundStyle(Theme.evergreen)
-                .frame(width: 32)
+        NellAdaptiveRow {
+            NellIconBadge(symbol: step.type.systemImage, tint: NellPalette.training)
             VStack(alignment: .leading, spacing: 3) {
                 Text(step.type.displayName.uppercased())
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Theme.moss)
+                    .font(Theme.FontToken.eyebrow)
+                    .tracking(0.7)
+                    .foregroundStyle(NellPalette.training)
                 Text(step.title)
-                    .font(.title3.weight(.semibold))
+                    .font(Theme.FontToken.sectionTitle)
+                    .foregroundStyle(NellPalette.textPrimary)
                 if step.side != .none {
                     Text(step.side.displayName)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NellPalette.textSecondary)
                 }
             }
             Spacer()
             Text(step.status.displayName)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(NellPalette.textSecondary)
         }
     }
 
@@ -641,26 +643,22 @@ private struct ActiveWorkoutStepCard: View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Planned")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(NellPalette.textSecondary)
             Text(activeStepPlanSummary(step))
-                .font(.subheadline)
+                .font(Theme.FontToken.secondaryBody.weight(.semibold).monospacedDigit())
+                .foregroundStyle(NellPalette.textPrimary)
             if let equipment = step.equipmentNameSnapshot {
                 Label(equipment, systemImage: "dumbbell")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
             if let notes = step.plannedNotes {
                 Text(notes)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(.tertiarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-        )
     }
 
     @ViewBuilder
@@ -680,13 +678,13 @@ private struct ActiveWorkoutStepCard: View {
 
     private var setControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            NellAdaptiveRow {
                 Text("Set \(min(step.completedSets + 1, step.plannedSetCount)) of \(step.plannedSetCount)")
                     .font(.headline)
                 Spacer()
                 Text("\(step.completedSets) completed")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
 
             if step.type.supportsReps {
@@ -759,7 +757,7 @@ private struct ActiveWorkoutStepCard: View {
     private var previousSetCard: some View {
         let ordinal = step.completedSets + 1
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack {
+            NellAdaptiveRow {
                 Text("Previous performance")
                     .font(Theme.FontToken.secondaryBody.weight(.semibold))
                 Spacer()
@@ -767,7 +765,8 @@ private struct ActiveWorkoutStepCard: View {
                     NellExerciseHistoryView(title: step.title, exerciseID: step.exerciseIDSnapshot)
                 } label: {
                     Label("History", systemImage: "chart.line.uptrend.xyaxis")
-                        .font(Theme.FontToken.caption)
+                        .font(Theme.FontToken.eyebrow)
+                        .frame(minHeight: NellLayout.minimumTouchTarget)
                 }
                 .accessibilityIdentifier("active.exercise.history")
             }
@@ -776,9 +775,10 @@ private struct ActiveWorkoutStepCard: View {
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textSecondary)
                 if let set = previous.sets.first(where: { $0.ordinal == ordinal }) {
-                    HStack {
+                    NellAdaptiveRow {
                         Text(NellExercisePerformance.setLabel(reps: set.reps, weight: set.weight))
-                            .font(Theme.FontToken.cardTitle)
+                            .font(Theme.FontToken.cardTitle.monospacedDigit())
+                            .foregroundStyle(NellPalette.textPrimary)
                             .accessibilityIdentifier("active.previous.set")
                         Spacer()
                         Button("Use values") {
@@ -816,7 +816,8 @@ private struct ActiveWorkoutStepCard: View {
     private var timerControls: some View {
         VStack(spacing: 10) {
             Text(timerDisplay)
-                .font(.system(size: 42, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(Theme.FontToken.metric)
+                .foregroundStyle(NellPalette.textPrimary)
                 .frame(maxWidth: .infinity)
 
             if let remaining = step.timerRemainingSeconds(at: now), remaining == 0 {
@@ -860,7 +861,7 @@ private struct ActiveWorkoutStepCard: View {
     }
 
     private var actionControls: some View {
-        HStack(spacing: 10) {
+        NellAdaptiveRow {
             Button("Skip") { performWorkoutAction($failure) { try repo.skipActiveWorkoutStep(step) } }
                 .buttonStyle(.bordered)
                 .disabled(!isInteractive)
@@ -871,8 +872,7 @@ private struct ActiveWorkoutStepCard: View {
                 Text(step.type.supportsSets ? "Complete step" : "Done")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.evergreen)
+            .buttonStyle(.nellSecondary)
             .disabled(!isInteractive)
         }
     }

@@ -35,7 +35,7 @@ struct NellNutritionTargetsCard: View {
                         targetRow("Carbohydrates", metric: day.carbs, target: target, unit: "g", tint: NellPalette.primary)
                     }
                     if let target = targets.fat {
-                        targetRow("Fat", metric: day.fat, target: target, unit: "g", tint: NellPalette.warning)
+                        targetRow("Fat", metric: day.fat, target: target, unit: "g", tint: NellPalette.sleep)
                     }
                     Text("Compared with your current personal targets. Missing or unlogged food is not included; this is not an assessment of goal adherence.")
                         .font(Theme.FontToken.caption)
@@ -53,7 +53,7 @@ struct NellNutritionTargetsCard: View {
                 .foregroundStyle(NellPalette.textSecondary)
             if let value = metric.total {
                 ProgressView(value: min(value / target, 1))
-                    .tint(tint)
+                    .progressViewStyle(NellBarStyle(tint: tint))
                     .accessibilityLabel("Recorded \(label) relative to your target")
                     .accessibilityValue("\(metric.formatted(unit: unit)) of \(NellNutritionMetric([target]).formatted(unit: unit))")
             }
@@ -138,6 +138,15 @@ private enum NellTrendMetric: String, CaseIterable, Identifiable {
     case calories = "Calories", protein = "Protein", carbs = "Carbs", fat = "Fat"
     var id: String { rawValue }
     var unit: String { self == .calories ? "kcal" : "g" }
+    var tint: Color {
+        switch self {
+        case .calories: NellPalette.amberInk
+        case .protein: NellPalette.nutrition
+        case .carbs: NellPalette.primary
+        case .fat: NellPalette.sleep
+        }
+    }
+
     func value(in day: NellNutritionDay) -> NellNutritionMetric {
         switch self {
         case .calories: day.calories
@@ -150,6 +159,7 @@ private enum NellTrendMetric: String, CaseIterable, Identifiable {
 
 struct NellNutritionWeekView: View {
     @Query(sort: \Meal.timestamp, order: .reverse) private var meals: [Meal]
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var endDate: Date
     @State private var metric: NellTrendMetric = .calories
 
@@ -165,18 +175,19 @@ struct NellNutritionWeekView: View {
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     DatePicker("Week ending", selection: $endDate, in: ...Date.now, displayedComponents: .date)
-                    Picker("Nutrient", selection: $metric) {
-                        ForEach(NellTrendMetric.allCases) { value in
-                            Text(value.rawValue).tag(value)
-                        }
+                    if typeSize >= .xLarge {
+                        nutrientPicker.pickerStyle(.menu)
+                    } else {
+                        nutrientPicker.pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
-                    Text(totals.formatted(unit: metric.unit))
-                        .font(Theme.FontToken.metric)
-                        .foregroundStyle(NellPalette.textPrimary)
-                    Text("Recorded \(metric.rawValue.lowercased()) across \(totals.recordedCount) of 7 days")
-                        .font(Theme.FontToken.secondaryBody)
-                        .foregroundStyle(NellPalette.textSecondary)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        Text(totals.formatted(unit: metric.unit))
+                            .font(Theme.FontToken.metric)
+                            .foregroundStyle(NellPalette.textPrimary)
+                        Text("Recorded \(metric.rawValue.lowercased()) across \(totals.recordedCount) of 7 days")
+                            .font(Theme.FontToken.secondaryBody)
+                            .foregroundStyle(NellPalette.textSecondary)
+                    }
                     Divider()
                     ForEach(days) { day in
                         trendRow(day: day, value: metric.value(in: day), maximum: maximum)
@@ -198,29 +209,37 @@ struct NellNutritionWeekView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var nutrientPicker: some View {
+        Picker("Nutrient", selection: $metric) {
+            ForEach(NellTrendMetric.allCases) { value in
+                Text(value.rawValue).tag(value)
+            }
+        }
+    }
+
     private func trendRow(day: NellNutritionDay, value: NellNutritionMetric, maximum: Double) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack {
-                Text(day.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xxs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            layout {
+                Text(day.date, format: .dateTime.weekday(.abbreviated).day())
                     .font(Theme.FontToken.secondaryBody.weight(.semibold))
-                Spacer()
+                    .foregroundStyle(NellPalette.textPrimary)
+                    .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide).month(.wide).day()))
+                Text(value.coverageLabel)
+                    .font(Theme.FontToken.caption)
+                    .foregroundStyle(NellPalette.textTertiary)
+                if typeSize < .xxLarge { Spacer(minLength: 0) }
                 Text(value.formatted(unit: metric.unit))
-                    .font(Theme.FontToken.secondaryBody)
+                    .font(Theme.FontToken.secondaryBody.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(value.total == nil ? NellPalette.textTertiary : metric.tint)
             }
             if let total = value.total {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(NellPalette.primary.opacity(0.08))
-                        Capsule().fill(NellPalette.nutrition)
-                            .frame(width: proxy.size.width * (maximum > 0 ? total / maximum : 0))
-                    }
-                }
-                .frame(height: 8)
-                .accessibilityHidden(true)
+                ProgressView(value: maximum > 0 ? total / maximum : 0)
+                    .progressViewStyle(NellBarStyle(tint: metric.tint))
+                    .accessibilityHidden(true)
             }
-            Text(value.coverageLabel)
-                .font(Theme.FontToken.caption)
-                .foregroundStyle(NellPalette.textSecondary)
         }
         .accessibilityElement(children: .combine)
     }

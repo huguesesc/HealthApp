@@ -7,7 +7,9 @@ struct NellExerciseHistoryView: View {
     let exerciseID: String?
     @State private var sessions: [NellExercisePerformanceSession] = []
     @State private var loading = true
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var metric: Metric = .weight
+    @State private var selectedDate: Date?
 
     private enum Metric: String, CaseIterable, Identifiable {
         case weight = "Load", reps = "Reps", volume = "Volume"
@@ -32,29 +34,13 @@ struct NellExerciseHistoryView: View {
             } else {
                 NellCard {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        Picker("Performance metric", selection: $metric) {
-                            ForEach(Metric.allCases) { value in Text(value.rawValue).tag(value) }
-                        }
-                        .pickerStyle(.segmented)
-                        let plotted = sessions.filter { metric.value($0) != nil }.reversed()
-                        if plotted.isEmpty {
-                            Text("No usable values recorded for this metric.")
-                                .font(Theme.FontToken.secondaryBody)
-                                .foregroundStyle(NellPalette.textSecondary)
+                        if typeSize >= .xxLarge {
+                            metricPicker.pickerStyle(.menu)
                         } else {
-                            Chart(Array(plotted)) { session in
-                                if let value = metric.value(session) {
-                                    PointMark(x: .value("Date", session.date), y: .value(metric.unit, value))
-                                        .foregroundStyle(NellPalette.primary)
-                                        .symbolSize(60)
-                                        .accessibilityLabel(session.date.formatted(date: .abbreviated, time: .omitted))
-                                        .accessibilityValue("\(value.formatted()) \(metric.unit)")
-                                }
-                            }
-                            .frame(height: 190)
-                            .accessibilityLabel("Recorded \(metric.rawValue.lowercased()) over time")
+                            metricPicker.pickerStyle(.segmented)
                         }
-                        Text("Each point represents one workout. Individual and manual or legacy sets count. Reconstructed sets are excluded. Load and reps show the highest recorded value. Volume sums sets with both load and reps.")
+                        performancePlot
+                        Text("Each dot is a workout. Load and reps show the highest value. Volume includes sets with both values. Individual, manual and legacy sets count. Reconstructed sets are excluded.")
                             .font(Theme.FontToken.caption)
                             .foregroundStyle(NellPalette.textSecondary)
                     }
@@ -68,15 +54,17 @@ struct NellExerciseHistoryView: View {
                             Text(session.date, format: .dateTime.month(.wide).day().year())
                                 .font(Theme.FontToken.caption)
                                 .foregroundStyle(NellPalette.textSecondary)
-                            Text("Volume \(session.summary.volumeLabel) · \(session.summary.coverage)")
-                                .font(Theme.FontToken.caption)
+                            Text(session.volumeCaption)
+                                .font(Theme.FontToken.caption.monospacedDigit())
+                                .foregroundStyle(NellPalette.textSecondary)
+                            Divider()
                             ForEach(session.sets) { set in
-                                HStack {
+                                NellAdaptiveRow {
                                     Text("Set \(set.ordinal)")
                                     Spacer()
                                     Text(NellExercisePerformance.setLabel(reps: set.reps, weight: set.weight))
                                 }
-                                .font(Theme.FontToken.secondaryBody)
+                                .font(Theme.FontToken.secondaryBody.monospacedDigit())
                                 Text(set.provenance)
                                     .font(Theme.FontToken.caption)
                                     .foregroundStyle(NellPalette.textSecondary)
@@ -88,10 +76,75 @@ struct NellExerciseHistoryView: View {
         }
         .navigationTitle("Exercise history")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: metric) { selectedDate = nil }
         .task {
             sessions = await NellExercisePerformance.load(title: title, exerciseID: exerciseID,
                 repository: HealthDataRepository(context: modelContext))
             loading = false
+        }
+    }
+
+    private var metricPicker: some View {
+        Picker("Performance metric", selection: $metric) {
+            ForEach(Metric.allCases) { value in Text(value.rawValue).tag(value) }
+        }
+    }
+
+    @ViewBuilder
+    private var performancePlot: some View {
+        let plotted = sessions.filter { metric.value($0) != nil }
+        let selected = selectedDate.flatMap { date in
+            plotted.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+        }
+        if let focus = selected ?? plotted.first, let value = metric.value(focus),
+           let first = plotted.last, let latest = plotted.first {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text("\(selected == nil ? "Latest recorded" : "Selected workout") · \(focus.date.formatted(date: .abbreviated, time: .omitted))")
+                    .font(Theme.FontToken.eyebrow)
+                    .foregroundStyle(NellPalette.textSecondary)
+                Text(NellMeasurementFormat.value(value, unit: metric.unit))
+                    .font(Theme.FontToken.tileValue)
+                    .foregroundStyle(NellPalette.primary)
+            }
+
+            // Discrete workouts only. An interpolated line would imply measurements between sessions.
+            Chart(Array(plotted.reversed())) { session in
+                if let amount = metric.value(session) {
+                    PointMark(x: .value("Date", session.date), y: .value(metric.unit, amount))
+                        .foregroundStyle(session.id == focus.id ? NellPalette.primary : NellPalette.sleep)
+                        .symbolSize(session.id == focus.id ? 100 : 48)
+                        .accessibilityLabel(session.date.formatted(date: .abbreviated, time: .omitted))
+                        .accessibilityValue("\(amount.formatted()) \(metric.unit)")
+                }
+            }
+            .chartXScale(range: .plotDimension(startPadding: 10, endPadding: 10))
+            .chartXSelection(value: $selectedDate)
+            .chartXAxis(.hidden)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 4]))
+                        .foregroundStyle(NellPalette.textTertiary.opacity(0.35))
+                    AxisValueLabel()
+                        .foregroundStyle(NellPalette.textSecondary)
+                }
+            }
+            .frame(height: typeSize.isAccessibilitySize ? 240 : 160)
+            .accessibilityLabel("Recorded \(metric.rawValue.lowercased()) over time")
+
+            // The endpoint labels live outside the plot so neither can be clipped by the axis.
+            HStack {
+                Text(first.date, format: .dateTime.month(.abbreviated).day().year())
+                if !Calendar.current.isDate(first.date, inSameDayAs: latest.date) {
+                    Spacer()
+                    Text(latest.date, format: .dateTime.month(.abbreviated).day().year())
+                }
+            }
+            .font(Theme.FontToken.caption)
+            .foregroundStyle(NellPalette.textSecondary)
+        } else {
+            Text("No usable values recorded for this metric.")
+                .font(Theme.FontToken.secondaryBody)
+                .foregroundStyle(NellPalette.textSecondary)
         }
     }
 }

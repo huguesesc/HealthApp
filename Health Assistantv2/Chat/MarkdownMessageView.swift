@@ -12,6 +12,9 @@ struct MarkdownMessageView: View {
 
     var body: some View {
         Text(ChatMarkdownRenderer.attributedString(from: markdown))
+            .font(Theme.FontToken.coachResponse)
+            .foregroundStyle(NellPalette.textPrimary)
+            .lineSpacing(4)
             .textSelection(.enabled)
             .multilineTextAlignment(.leading)
             .tint(Theme.evergreen)

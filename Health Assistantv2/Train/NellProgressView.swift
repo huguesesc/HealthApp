@@ -13,8 +13,6 @@ struct NellProgressView: View {
         let current = NellProgressCalculation.week(sessions, containing: reference, calendar: calendar)
         let previous = NellProgressCalculation.week(sessions, containing: reference, calendar: calendar, previous: true)
         NellScreen {
-            ProgressHeader()
-
             if sessions.isEmpty {
                 NellEmptyState(
                     title: "No workout progress yet",
@@ -54,35 +52,15 @@ struct NellProgressView: View {
     }
 }
 
-private struct ProgressHeader: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Progress")
-                .font(Theme.FontToken.largeScreenTitle)
-                .foregroundStyle(NellPalette.textPrimary)
-
-            Text("A factual view of the workouts recorded on this device.")
-                .font(Theme.FontToken.secondaryBody)
-                .foregroundStyle(NellPalette.textSecondary)
-        }
-    }
-}
-
 private struct WeeklySummarySection: View {
     let summary: NellWorkoutSummary
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let comparisonText: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "This Week", subtitle: comparisonText)
 
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: Theme.Spacing.sm
-            ) {
+            NellMetricRow {
                 NellMetricTile(
                     title: "Workouts",
                     value: "\(summary.count)",
@@ -98,7 +76,8 @@ private struct WeeklySummarySection: View {
                     systemImage: "clock",
                     tint: NellPalette.nutrition
                 )
-
+            }
+            NellMetricRow {
                 NellMetricTile(
                     title: "Included sets",
                     value: "\(summary.sets.included)",
@@ -160,11 +139,8 @@ private struct RecentWorkoutRow: View {
     let session: WorkoutSession
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "figure.strengthtraining.traditional")
-                .foregroundStyle(NellPalette.training)
-                .frame(width: 36, height: 36)
-                .background(NellPalette.training.opacity(0.10), in: Circle())
+        NellAdaptiveRow {
+            NellIconBadge(symbol: "figure.strengthtraining.traditional", tint: NellPalette.training)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(session.type)

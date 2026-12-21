@@ -16,9 +16,8 @@ struct NellCoachScreen: View {
                     .padding(.horizontal, NellLayout.screenPadding)
                     .padding(.bottom, Theme.Spacing.xs)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(NellPalette.surface)
+                    .lineSpacing(2)
             }
-            Divider()
             ChatView(sharedEngine: $sharedEngine)
                 .toolbar(.hidden, for: .navigationBar)
         }
@@ -26,12 +25,13 @@ struct NellCoachScreen: View {
     }
 
     private var coachHeader: some View {
-        HStack(spacing: Theme.Spacing.md) {
+        HStack(spacing: Theme.Spacing.xs) {
             NellMascotView(pose: .thoughtful)
-                .frame(width: 54, height: 54)
+                .frame(width: 42, height: 42)
+                .background(NellPalette.primary.opacity(0.08), in: Circle())
 
             Text("Nell")
-                .font(Theme.FontToken.navigationTitle)
+                .font(Theme.FontToken.largeScreenTitle)
                 .foregroundStyle(NellPalette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
@@ -56,8 +56,7 @@ struct NellCoachScreen: View {
             NellSettingsLogoButton()
         }
         .padding(.horizontal, NellLayout.screenPadding)
-        .padding(.vertical, Theme.Spacing.sm)
-        .background(NellPalette.surface)
+        .padding(.vertical, Theme.Spacing.xs)
         .accessibilityElement(children: .contain)
     }
 }

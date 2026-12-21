@@ -24,13 +24,13 @@ struct NellAIConnectionView: View {
 
     var body: some View {
         NellScreen {
-            NellSectionHeader(title: "AI connection", subtitle: "Choose how Nell accesses an AI service.")
             NellFeaturedCard(tint: NellPalette.primary) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Label(active?.provider.name ?? "Offline mode",
                           systemImage: active == nil ? "iphone" : "checkmark.shield")
-                        .font(Theme.FontToken.cardTitle)
-                        .foregroundStyle(NellPalette.textPrimary)
+                        .font(Theme.FontToken.sectionTitle)
+                        .foregroundStyle(NellPalette.primary)
+                        .labelStyle(NellSettingsLabelStyle())
                     Text(active == nil ? "No model requests are sent. Manual nutrition, training and health tracking remain available."
                          : "Usage is billed by the connected provider. There is no Nell subscription.")
                         .font(Theme.FontToken.secondaryBody)
@@ -122,23 +122,34 @@ struct NellAIConnectionView: View {
     }
 
     private var developerConnection: some View {
-        VStack(alignment: .leading, spacing: NellLayout.sectionSpacing) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Developer connection", subtitle: "Experimental direct API access. Not approved for TestFlight or public distribution.")
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    Text("Provider")
+                        .font(Theme.FontToken.eyebrow)
+                        .foregroundStyle(NellPalette.textSecondary)
+                        .accessibilityHidden(true)
                     Picker("Provider", selection: $selected) {
                         ForEach(NellAIProvider.allCases) { provider in Text(provider.name).tag(provider) }
                     }
+                    .frame(minHeight: NellLayout.minimumTouchTarget)
                     .accessibilityIdentifier("ai.provider")
                     .disabled(busy)
                     Text("Quick tasks: \(selected.extractionModel)\nCoach: \(selected.coachModel)")
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
-                    Divider()
+                    Text("API key")
+                        .font(Theme.FontToken.eyebrow)
+                        .foregroundStyle(NellPalette.textSecondary)
+                        .accessibilityHidden(true)
                     SecureField(hasKey ? "Replace saved key" : "Your provider API key", text: $draftKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .textContentType(.password)
+                        .padding(Theme.Spacing.sm)
+                        .frame(minHeight: NellLayout.minimumTouchTarget)
+                        .background(NellPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
                         .accessibilityIdentifier("ai.key")
                     Button(hasKey ? "Replace key" : "Save key") {
                         perform {
@@ -424,7 +435,7 @@ struct NellAIUsageView: View {
             } else if let ledger {
                 NellFeaturedCard(tint: NellPalette.primary) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Text("Estimated provider cost").font(Theme.FontToken.caption)
+                        Text("Estimated provider cost").font(Theme.FontToken.eyebrow)
                             .foregroundStyle(NellPalette.textSecondary)
                         Text(dollars(reported)).font(Theme.FontToken.metric)
                             .foregroundStyle(NellPalette.textPrimary)
@@ -433,7 +444,8 @@ struct NellAIUsageView: View {
                             .foregroundStyle(NellPalette.textSecondary)
                         let limit = Double(max(budgetCents, 0)) * 10_000
                         ProgressView(value: limit > 0 ? min(Double(ledger.used()) / limit, 1) : 0)
-                            .tint(NellPalette.primary)
+                            .progressViewStyle(NellBarStyle())
+                            .accessibilityLabel("Monthly local budget")
                         Text(budgetCents == 0 ? "New AI calls paused" : "\(dollars(ledger.used())) counted toward \((Double(budgetCents) / 100).formatted(.currency(code: "USD"))) local budget")
                             .font(Theme.FontToken.caption)
                             .foregroundStyle(NellPalette.textSecondary)
@@ -441,12 +453,17 @@ struct NellAIUsageView: View {
                 }
                 NellCard {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        Text("Monthly local budget")
+                            .font(Theme.FontToken.cardTitle)
+                            .foregroundStyle(NellPalette.textPrimary)
+                            .accessibilityHidden(true)
                         Picker("Monthly local budget", selection: $budgetCents) {
                             Text("Pause all requests").tag(0)
                             ForEach([100, 200, 500, 1000, 2000, 5000, 10000], id: \.self) { cents in
                                 Text((Double(cents) / 100).formatted(.currency(code: "USD"))).tag(cents)
                             }
                         }
+                        .frame(minHeight: NellLayout.minimumTouchTarget)
                         .accessibilityIdentifier("ai.budget")
                         Text("This is an advisory per-device limit based on estimated token costs, not a provider-enforced account cap. Reinstalling or changing the device can lose local usage history. Set actual account limits at your provider.")
                             .font(Theme.FontToken.caption)
@@ -458,7 +475,8 @@ struct NellAIUsageView: View {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                         ForEach(NellAIOperation.allCases, id: \.rawValue) { operation in
                             let group = entries.filter { $0.operation == operation }
-                            HStack {
+                            if operation != NellAIOperation.allCases.first { Divider() }
+                            NellAdaptiveRow {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(operation.title).font(Theme.FontToken.secondaryBody.weight(.semibold))
                                     Text("\(group.count) requests")
@@ -467,8 +485,8 @@ struct NellAIUsageView: View {
                                 }
                                 Spacer()
                                 Text(dollars(group.reduce(0) { $0 + $1.microUSD }))
-                                    .font(Theme.FontToken.secondaryBody)
-                                    .monospacedDigit()
+                                    .font(Theme.FontToken.secondaryBody.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(NellPalette.primary)
                             }
                         }
                     }
@@ -477,7 +495,7 @@ struct NellAIUsageView: View {
                 NellCard {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         ForEach(NellAIProvider.allCases) { provider in
-                            HStack {
+                            NellAdaptiveRow {
                                 Text(provider.name).font(Theme.FontToken.secondaryBody)
                                 Spacer()
                                 Text(dollars(entries.filter { $0.provider == provider }.reduce(0) { $0 + $1.microUSD }))
@@ -497,7 +515,7 @@ struct NellAIUsageView: View {
                                     HStack {
                                         Text(entry.operation.title).font(Theme.FontToken.secondaryBody.weight(.semibold))
                                         Spacer()
-                                        Text(dollars(entry.microUSD)).font(Theme.FontToken.secondaryBody)
+                                        Text(dollars(entry.microUSD)).font(Theme.FontToken.secondaryBody.monospacedDigit())
                                     }
                                     Text("\(entry.model) · \(entry.date.formatted(date: .abbreviated, time: .shortened))")
                                         .font(Theme.FontToken.caption)

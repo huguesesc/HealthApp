@@ -23,6 +23,16 @@ enum NellOfflineAction: String, CaseIterable, Sendable {
         }
     }
 
+    var tint: Color {
+        switch self {
+        case .meal: return NellPalette.nutrition
+        case .workout: return NellPalette.training
+        case .sleep: return NellPalette.sleep
+        case .checkIn: return NellPalette.primary
+        case .progress: return NellPalette.amberInk
+        }
+    }
+
     var symbol: String {
         switch self {
         case .meal: return "fork.knife"
@@ -43,10 +53,11 @@ struct NellOfflineActions: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text("Your records are available on this device.")
-                    .font(Theme.FontToken.cardTitle)
+                    .font(Theme.FontToken.sectionTitle)
                     .foregroundStyle(NellPalette.textPrimary)
                 Text(availability.message)
                     .font(Theme.FontToken.secondaryBody)
+                    .lineSpacing(2)
                     .foregroundStyle(NellPalette.textSecondary)
                     .accessibilityIdentifier("coach.offline.status")
                 if hasDraft {
@@ -56,20 +67,21 @@ struct NellOfflineActions: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Spacing.md)
+            .nellSurface(tint: NellPalette.primary)
 
             NellCard(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(NellOfflineAction.allCases, id: \.self) { action in
-                        if action != .meal { Divider() }
+                        if action != .meal { Divider().padding(.leading, 64) }
                         Button {
                             open(action.destination)
                         } label: {
                             HStack(spacing: Theme.Spacing.sm) {
-                                Image(systemName: action.symbol)
-                                    .foregroundStyle(NellPalette.primary)
-                                    .frame(width: 28)
+                                NellIconBadge(symbol: action.symbol, tint: action.tint)
                                 Text(action.title)
-                                    .font(Theme.FontToken.body.weight(.medium))
+                                    .font(Theme.FontToken.cardTitle)
                                     .foregroundStyle(NellPalette.textPrimary)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -93,6 +105,6 @@ struct NellOfflineActions: View {
                 }
             }
         }
-        .padding(.vertical, Theme.Spacing.sm)
+        .padding(.vertical, Theme.Spacing.xs)
     }
 }

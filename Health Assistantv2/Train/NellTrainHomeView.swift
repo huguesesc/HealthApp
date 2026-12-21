@@ -7,7 +7,6 @@ struct NellTrainHomeView: View {
     @Query(sort: \WorkoutSession.date, order: .reverse) private var workoutHistory: [WorkoutSession]
     @Query(sort: \MovementFeedbackEntry.createdAt, order: .reverse) private var feedback: [MovementFeedbackEntry]
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var reference = Date.now
     @State private var showingPlanManager = false
 
@@ -19,7 +18,7 @@ struct NellTrainHomeView: View {
                     .foregroundStyle(NellPalette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
 
-                Text("Plans, active workouts and movement feedback in one place.")
+                Text("Plans, workouts and movement feedback")
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
             }
@@ -41,7 +40,9 @@ struct NellTrainHomeView: View {
             }
 
             catalogueShortcut
-            planSection
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                planSection
+            }
             recentProgress
             NavigationLink {
                 NellPDFReportView(kind: .training)
@@ -67,28 +68,15 @@ struct NellTrainHomeView: View {
         NavigationLink {
             NellActiveWorkoutContainerView(session: session)
         } label: {
-            NellFeaturedCard(tint: NellPalette.training) {
+            NellFeaturedCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    HStack {
-                        NellStatusChip(
-                            title: session.status.displayName,
-                            tone: session.status == .paused ? .attention : .positive
-                        )
-                        Spacer()
-                        Text("\(Int(session.progressFraction * 100))%")
-                            .font(Theme.FontToken.metric)
-                            .foregroundStyle(NellPalette.textPrimary)
-                    }
-
-                    HStack(spacing: Theme.Spacing.md) {
-                        WorkoutMotionView(
-                            title: session.currentStep?.title ?? session.titleSnapshot,
-                            type: session.currentStep?.type,
-                            presentation: .compact
-                        )
-                        .frame(width: 76)
-
+                    NellAdaptiveRow {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            NellStatusChip(
+                                title: session.status.displayName,
+                                tone: session.status == .paused ? .attention : .positive,
+                                symbol: session.status == .paused ? "pause.fill" : "play.fill"
+                            )
                             Text(session.titleSnapshot)
                                 .font(Theme.FontToken.navigationTitle)
                                 .foregroundStyle(NellPalette.textPrimary)
@@ -96,17 +84,24 @@ struct NellTrainHomeView: View {
                                 .font(Theme.FontToken.secondaryBody)
                                 .foregroundStyle(NellPalette.textSecondary)
                             Text("Saved progress · \(elapsedLabel(session.elapsedSeconds()))")
-                                .font(Theme.FontToken.caption)
+                                .font(Theme.FontToken.caption.monospacedDigit())
                                 .foregroundStyle(NellPalette.textTertiary)
                         }
                         Spacer(minLength: 0)
+                        VStack(spacing: Theme.Spacing.xs) {
+                            NellWorkoutProgressBadge(session: session)
+                            Text("\(Int(session.progressFraction * 100))%")
+                                .font(Theme.FontToken.cardTitle.monospacedDigit())
+                                .foregroundStyle(NellPalette.primary)
+                        }
                     }
 
                     Label("Continue Workout", systemImage: "play.fill")
                         .font(Theme.FontToken.button)
                         .foregroundStyle(NellPalette.onPrimary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: NellLayout.primaryButtonHeight)
+                        .padding(.vertical, Theme.Spacing.sm)
+                        .frame(minHeight: NellLayout.primaryButtonHeight)
                         .background(
                             Theme.GradientToken.primary(),
                             in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
@@ -274,12 +269,7 @@ struct NellTrainHomeView: View {
             containing: reference, calendar: .current))
         return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(title: "Recent Progress")
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: Theme.Spacing.sm
-            ) {
+            NellMetricRow {
                 NellMetricTile(
                     title: "Workouts",
                     value: "\(summary.count)",
@@ -323,19 +313,15 @@ struct NellTrainHomeView: View {
     ) -> some View {
         NavigationLink { destination() } label: {
             HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: symbol)
-                    .font(.title3)
-                    .foregroundStyle(tint)
-                    .frame(width: 32)
-                    .accessibilityHidden(true)
+                NellIconBadge(symbol: symbol, tint: tint)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(title)
-                        .font(Theme.FontToken.body)
+                        .font(Theme.FontToken.cardTitle)
                         .foregroundStyle(NellPalette.textPrimary)
                     Text(detail)
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -369,6 +355,26 @@ struct NellTrainHomeView: View {
     private func elapsedLabel(_ seconds: Int) -> String {
         let minutes = max(seconds, 0) / 60
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+}
+
+/// Keep the movement description available to VoiceOver. Both hosts already
+/// announce the numeric progress alongside the illustration.
+struct NellWorkoutProgressBadge: View {
+    let session: ActiveWorkoutSession
+
+    var body: some View {
+        ZStack {
+            NellProgressRing(progress: session.progressFraction, lineWidth: 6)
+                .accessibilityHidden(true)
+            WorkoutMotionView(
+                title: session.currentStep?.title ?? session.titleSnapshot,
+                type: session.currentStep?.type,
+                presentation: .compact
+            )
+            .scaleEffect(0.76)
+        }
+        .frame(width: 78, height: 78)
     }
 }
 

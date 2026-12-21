@@ -7,7 +7,7 @@ struct NellPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.FontToken.button)
-            .foregroundStyle(Theme.ColorToken.onBrandPrimary)
+            .foregroundStyle(isEnabled ? Theme.ColorToken.onBrandPrimary : Theme.ColorToken.textTertiary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.sm)
             .frame(minHeight: NellLayout.primaryButtonHeight)
@@ -44,16 +44,9 @@ struct NellSecondaryButtonStyle: ButtonStyle {
             .frame(minHeight: NellLayout.primaryButtonHeight)
             .padding(.horizontal, Theme.Spacing.md)
             .background(
-                configuration.isPressed
-                    ? Theme.ColorToken.surfaceSecondary
-                    : Theme.ColorToken.surfacePrimary,
+                configuration.isPressed ? Theme.ColorToken.brandPrimary.opacity(0.14) : Theme.ColorToken.surfaceSecondary,
                 in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
-                    .stroke(Theme.ColorToken.border, lineWidth: Theme.Border.standard)
-            }
-            .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
             .scaleEffect(reduceMotion || !configuration.isPressed
                 ? 1
                 : Theme.Motion.buttonPressedScale)
@@ -70,16 +63,16 @@ struct NellDestructiveButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.FontToken.button)
-            .foregroundStyle(Theme.ColorToken.onDestructive)
+            .foregroundStyle(isEnabled ? Theme.ColorToken.onDestructive : Theme.ColorToken.textTertiary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.sm)
             .frame(minHeight: NellLayout.primaryButtonHeight)
             .padding(.horizontal, Theme.Spacing.md)
             .background(
-                Theme.ColorToken.destructive.opacity(configuration.isPressed ? 0.78 : 1),
+                isEnabled ? Theme.ColorToken.destructive : Theme.ColorToken.surfaceSecondary,
                 in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
             )
-            .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
+            .brightness(configuration.isPressed && isEnabled ? -0.05 : 0)
     }
 }
 
@@ -93,7 +86,7 @@ struct NellTextField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(title)
-                .font(Theme.FontToken.caption)
+                .font(Theme.FontToken.eyebrow)
                 .foregroundStyle(NellPalette.textSecondary)
 
             TextField(prompt ?? title, text: $text, axis: axis)
@@ -105,12 +98,12 @@ struct NellTextField: View {
                 .padding(.vertical, Theme.Spacing.sm)
                 .frame(minHeight: NellLayout.minimumTouchTarget)
                 .background(
-                    NellPalette.surface,
+                    NellPalette.elevatedSurface,
                     in: RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: NellLayout.buttonRadius, style: .continuous)
-                        .stroke(NellPalette.border, lineWidth: Theme.Border.standard)
+                        .stroke(NellPalette.textTertiary, lineWidth: Theme.Border.standard)
                 }
         }
     }
@@ -148,24 +141,25 @@ struct NellStatusChip: View {
     let title: String
     var tone: NellStatusTone = .neutral
     var showsSymbol = true
+    var symbol: String?
 
     var body: some View {
         HStack(spacing: Theme.Spacing.xxs) {
             if showsSymbol {
-                Image(systemName: tone.symbol)
+                Image(systemName: symbol ?? tone.symbol)
                     .font(.caption2)
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(Theme.FontToken.caption)
+                .font(Theme.FontToken.eyebrow)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(tone.colour)
         .padding(.horizontal, Theme.Spacing.sm)
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(.vertical, 6)
         .background(
-            tone.colour.opacity(0.10),
-            in: Capsule(style: .continuous)
+            tone.colour.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous)
         )
         .accessibilityElement(children: .combine)
     }
@@ -181,4 +175,42 @@ extension ButtonStyle where Self == NellSecondaryButtonStyle {
 
 extension ButtonStyle where Self == NellDestructiveButtonStyle {
     static var nellDestructive: NellDestructiveButtonStyle { NellDestructiveButtonStyle() }
+}
+
+struct NellIconBadge: View {
+    let symbol: String
+    var tint: Color = NellPalette.primary
+    var size: CGFloat = 36
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.47, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: size * 0.35, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Keep native ProgressView semantics, including custom accessibility values.
+struct NellBarStyle: ProgressViewStyle {
+    var tint: Color = NellPalette.primary
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fraction = CGFloat(min(max(configuration.fractionCompleted ?? 0, 0), 1))
+        Capsule()
+            .fill(tint.opacity(0.12))
+            .frame(height: 7)
+            .overlay(alignment: .leading) {
+                GeometryReader { geometry in
+                    HStack(spacing: 0) {
+                        Capsule()
+                            .fill(LinearGradient(colors: [tint.opacity(0.84), tint],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(width: geometry.size.width * fraction)
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+    }
 }

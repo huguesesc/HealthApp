@@ -9,11 +9,7 @@ struct NellEmptyState: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: systemImage)
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(NellPalette.primary)
-                .frame(width: 64, height: 64)
-                .background(NellPalette.primary.opacity(0.10), in: Circle())
+            NellIconBadge(symbol: systemImage, size: 56)
 
             VStack(spacing: Theme.Spacing.xs) {
                 Text(title)
@@ -22,6 +18,7 @@ struct NellEmptyState: View {
                     .multilineTextAlignment(.center)
 
                 Text(message)
+                    .lineSpacing(3)
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
                     .multilineTextAlignment(.center)
@@ -34,14 +31,7 @@ struct NellEmptyState: View {
         }
         .padding(Theme.Spacing.screen)
         .frame(maxWidth: .infinity)
-        .background(
-            NellPalette.surface,
-            in: RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous)
-                .stroke(NellPalette.border, lineWidth: Theme.Border.standard)
-        }
+        .nellSurface(radius: NellLayout.featuredRadius)
         .accessibilityElement(children: .combine)
     }
 }
@@ -63,6 +53,7 @@ struct NellErrorState: View {
                     .font(Theme.FontToken.cardTitle)
                     .foregroundStyle(NellPalette.textPrimary)
                 Text(message)
+                    .lineSpacing(3)
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
                     .multilineTextAlignment(.center)
@@ -75,14 +66,7 @@ struct NellErrorState: View {
         }
         .padding(Theme.Spacing.screen)
         .frame(maxWidth: .infinity)
-        .background(
-            NellPalette.surface,
-            in: RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous)
-                .stroke(NellPalette.destructive.opacity(0.24), lineWidth: Theme.Border.standard)
-        }
+        .nellSurface(radius: NellLayout.featuredRadius)
         .accessibilityElement(children: .combine)
     }
 }
@@ -100,7 +84,7 @@ struct NellConfirmationCard: View {
                     .fill(NellPalette.primary)
                 Image(systemName: "checkmark")
                     .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(NellPalette.onPrimary)
             }
             .frame(width: 58, height: 58)
 
@@ -109,6 +93,7 @@ struct NellConfirmationCard: View {
                     .font(Theme.FontToken.cardTitle)
                     .foregroundStyle(NellPalette.textPrimary)
                 Text(message)
+                    .lineSpacing(3)
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
                     .multilineTextAlignment(.center)
@@ -121,14 +106,7 @@ struct NellConfirmationCard: View {
         }
         .padding(Theme.Spacing.screen)
         .frame(maxWidth: .infinity)
-        .background(
-            NellPalette.primary.opacity(0.08),
-            in: RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: NellLayout.featuredRadius, style: .continuous)
-                .stroke(NellPalette.primary.opacity(0.22), lineWidth: Theme.Border.standard)
-        }
+        .nellSurface(radius: NellLayout.featuredRadius, tint: NellPalette.primary)
         .accessibilityElement(children: .combine)
     }
 }
@@ -153,6 +131,7 @@ struct NellCoachSuggestionCard: View {
                     .foregroundStyle(NellPalette.textPrimary)
 
                 Text(message)
+                    .lineSpacing(3)
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -168,14 +147,7 @@ struct NellCoachSuggestionCard: View {
             Spacer(minLength: 0)
         }
         .padding(Theme.Spacing.md)
-        .background(
-            NellPalette.primary.opacity(0.08),
-            in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
-                .stroke(NellPalette.primary.opacity(0.20), lineWidth: Theme.Border.standard)
-        }
+        .nellSurface(radius: NellLayout.cardRadius, tint: NellPalette.primary)
     }
 }
 
@@ -194,6 +166,7 @@ struct NellMascotHero: View {
                     .font(Theme.FontToken.sectionTitle)
                     .foregroundStyle(NellPalette.textPrimary)
                 Text(message)
+                    .lineSpacing(3)
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
             }

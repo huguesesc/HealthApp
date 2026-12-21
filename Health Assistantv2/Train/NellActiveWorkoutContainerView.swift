@@ -62,22 +62,21 @@ struct NellActiveWorkoutContainerView: View {
     }
 
     private func motionGuide(for step: ActiveWorkoutStep) -> some View {
-        NellCard {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.md) {
-                    mediaOrMotion(for: step)
-                        .frame(width: 132, height: 90)
-                    movementGuideCaption(for: step)
-                    Spacer(minLength: 0)
-                }
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    movementGuideCaption(for: step)
-                    mediaOrMotion(for: step)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 110)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Spacing.md) {
+                mediaOrMotion(for: step)
+                    .frame(width: 124, height: 94)
+                movementGuideCaption(for: step)
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                movementGuideCaption(for: step)
+                mediaOrMotion(for: step)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 110)
             }
         }
+        .padding(.horizontal, Theme.Spacing.xs)
         .accessibilityElement(children: .contain)
         .task(id: step.id) {
             await resolveMediaDefinition(for: step)
@@ -87,7 +86,8 @@ struct NellActiveWorkoutContainerView: View {
     private func movementGuideCaption(for step: ActiveWorkoutStep) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text("Movement guide")
-                .font(Theme.FontToken.caption)
+                .font(Theme.FontToken.eyebrow)
+                .tracking(0.4)
                 .foregroundStyle(NellPalette.primary)
             Text(step.title)
                 .font(Theme.FontToken.cardTitle)
@@ -101,7 +101,8 @@ struct NellActiveWorkoutContainerView: View {
                     ExerciseCatalogDetailView(definition: definition, mediaResolver: mediaResolver)
                 } label: {
                     Label("View movement", systemImage: "play.circle")
-                        .font(Theme.FontToken.caption.weight(.semibold))
+                        .font(Theme.FontToken.secondaryBody.weight(.semibold))
+                        .frame(minHeight: NellLayout.minimumTouchTarget)
                 }
                 .accessibilityIdentifier("active.movement.detail")
             }
@@ -154,7 +155,7 @@ struct NellActiveWorkoutContainerView: View {
             ScrollView {
                 VStack(spacing: NellLayout.sectionSpacing) {
                     NellMascotView(pose: .success)
-                        .frame(width: 132, height: 132)
+                        .frame(width: 96, height: 96)
 
                     VStack(spacing: Theme.Spacing.xs) {
                         Text(session.isPlanResolved ? "Workout saved" : "Partial workout saved")
@@ -200,13 +201,13 @@ struct NellActiveWorkoutContainerView: View {
     }
 
     private func completionMetric(title: String, value: String, symbol: String) -> some View {
-        HStack {
+        NellAdaptiveRow {
             Label(title, systemImage: symbol)
                 .font(Theme.FontToken.body)
                 .foregroundStyle(NellPalette.textSecondary)
             Spacer()
             Text(value)
-                .font(Theme.FontToken.cardTitle)
+                .font(Theme.FontToken.sectionTitle)
                 .foregroundStyle(NellPalette.textPrimary)
                 .monospacedDigit()
         }

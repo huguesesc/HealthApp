@@ -147,6 +147,11 @@ struct NellExercisePerformanceSession: Identifiable {
     var bestReps: Double? { usable.compactMap(\.reps).max().map(Double.init) }
     var summary: NellSetSummary { NellSetSummary(sets) }
     var volume: Double? { summary.volume }
+
+    var volumeCaption: String {
+        let totals = summary
+        return "Volume \(totals.volumeLabel) · \(totals.coverage)"
+    }
 }
 
 @MainActor

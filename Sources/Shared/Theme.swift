@@ -1,35 +1,32 @@
 import SwiftUI
 import UIKit
 
-/// Implementation tokens for the current Health Assistant visual-identity cycle.
-/// Colours are dynamic and match the approved light/dark specification.
+/// Semantic colours resolve at display time, including inside sheets and previews.
 enum Theme {
     enum ColorToken {
-        static let brandPrimary = dynamic(light: 0x2E5C47, dark: 0x8FB39B)
-        // Subtle gradient endpoints extend the existing palette rather than
-        // changing the semantic colours used by text, icons or controls.
-        static let brandPrimaryHighlight = dynamic(light: 0x396B51, dark: 0xB0CEB5)
-        static let backgroundGlow = dynamic(light: 0xEDF1E7, dark: 0x192A21)
-        static let surfaceHighlight = dynamic(light: 0xFFFFFF, dark: 0x1D2B23)
-        static let surfaceGradientEnd = dynamic(light: 0xF9F7F2, dark: 0x18231D)
-        static let brandPrimaryPressed = dynamic(light: 0x1F3A2E, dark: 0x6A8F72)
-        static let brandSecondary = dynamic(light: 0xE6C07A, dark: 0xE6C07A)
-        static let onBrandPrimary = dynamic(light: 0xFFFFFF, dark: 0x0E1511)
-        static let onDestructive = dynamic(light: 0xFFFFFF, dark: 0x0E1511)
-        static let amberInk = dynamic(light: 0x886020, dark: 0xE6C07A)
-        static let nutrition = dynamic(light: 0x557F60, dark: 0x8EAE82)
-        static let training = dynamic(light: 0xA9552C, dark: 0xD98A58)
-        static let sleep = dynamic(light: 0x5D5A8E, dark: 0x9A95C6)
-        static let warning = dynamic(light: 0x9A6500, dark: 0xE1AE53)
-        static let destructive = dynamic(light: 0xB84A4A, dark: 0xE07272)
-        static let backgroundPrimary = dynamic(light: 0xF7F3EC, dark: 0x0E1511)
-        static let backgroundSecondary = dynamic(light: 0xEFE9DE, dark: 0x131D17)
-        static let surfacePrimary = dynamic(light: 0xFFFFFF, dark: 0x18231D)
-        static let surfaceSecondary = dynamic(light: 0xF2E9DB, dark: 0x1F2C24)
-        static let border = dynamic(light: 0xD8D2C7, dark: 0x314238)
-        static let textPrimary = dynamic(light: 0x16231C, dark: 0xF7F3EC)
-        static let textSecondary = dynamic(light: 0x4F5C55, dark: 0xC7D0CA)
-        static let textTertiary = dynamic(light: 0x626F66, dark: 0xA2ADA6)
+        static let brandPrimary = dynamic(light: 0x195944, dark: 0x91D6B7)
+        static let brandPrimaryHighlight = dynamic(light: 0x286D55, dark: 0xAFE4C8)
+        static let brandPrimaryPressed = dynamic(light: 0x123E32, dark: 0x76B99C)
+        static let brandSecondary = dynamic(light: 0x885013, dark: 0xEEC17B)
+        static let onBrandPrimary = dynamic(light: 0xFFFFFF, dark: 0x10241E)
+        static let onDestructive = dynamic(light: 0xFFFFFF, dark: 0x291419)
+        static let amberInk = brandSecondary
+        static let nutrition = dynamic(light: 0x386245, dark: 0xACD39F)
+        static let training = dynamic(light: 0x924326, dark: 0xF2AA86)
+        static let sleep = dynamic(light: 0x514D89, dark: 0xBDB9F9)
+        static let warning = dynamic(light: 0x804B0E, dark: 0xF3C47F)
+        static let destructive = dynamic(light: 0xA32D48, dark: 0xFF97A8)
+
+        static let backgroundGlow = dynamic(light: 0xF0F4EF, dark: 0x151C1E)
+        static let backgroundPrimary = dynamic(light: 0xF8F7F3, dark: 0x101215)
+        static let backgroundSecondary = dynamic(light: 0xF3F2EE, dark: 0x131518)
+        static let surfacePrimary = dynamic(light: 0xFFFFFF, dark: 0x1E2228)
+        static let surfaceSecondary = dynamic(light: 0xF1F4F2, dark: 0x2A3038)
+        static let surfaceHighlight = dynamic(light: 0xFFFFFF, dark: 0x23282F)
+        static let border = dynamic(light: 0xD5DED8, dark: 0x454C56)
+        static let textPrimary = dynamic(light: 0x172521, dark: 0xF3F4F1)
+        static let textSecondary = dynamic(light: 0x465550, dark: 0xCBD1D7)
+        static let textTertiary = dynamic(light: 0x56655F, dark: 0xAFBAC5)
 
         private static func dynamic(light: UInt32, dark: UInt32) -> Color {
             Color(uiColor: UIColor { traits in
@@ -38,15 +35,12 @@ enum Theme {
         }
     }
 
-    /// Decorative, static gradients shared by the current Nell UI. The
-    /// original solid tokens remain available for native forms, semantic
-    /// indicators and pressed/disabled states.
     enum GradientToken {
         static var screen: LinearGradient {
             LinearGradient(
                 stops: [
                     .init(color: ColorToken.backgroundGlow, location: 0),
-                    .init(color: ColorToken.backgroundPrimary, location: 0.78),
+                    .init(color: ColorToken.backgroundPrimary, location: 0.55),
                     .init(color: ColorToken.backgroundPrimary, location: 1)
                 ],
                 startPoint: .topLeading,
@@ -64,7 +58,7 @@ enum Theme {
 
         static var surface: LinearGradient {
             LinearGradient(
-                colors: [ColorToken.surfaceHighlight, ColorToken.surfaceGradientEnd],
+                colors: [ColorToken.surfaceHighlight, ColorToken.surfacePrimary],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -74,7 +68,7 @@ enum Theme {
             // Composited over the opaque card surface. Keep semantic tint
             // recognizable without making the card a saturated colour block.
             LinearGradient(
-                colors: [tint.opacity(0.14), tint.opacity(0.035)],
+                colors: [tint.opacity(0.09), tint.opacity(0.01)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -83,7 +77,7 @@ enum Theme {
         static func primary(pressed: Bool = false, enabled: Bool = true) -> LinearGradient {
             let colors: [Color]
             if !enabled {
-                let disabled = ColorToken.brandPrimary.opacity(Opacity.disabled)
+                let disabled = ColorToken.surfaceSecondary
                 colors = [disabled, disabled]
             } else if pressed {
                 colors = [ColorToken.brandPrimaryPressed, ColorToken.brandPrimaryPressed]
@@ -97,13 +91,15 @@ enum Theme {
     }
 
     enum FontToken {
-        static let largeScreenTitle = Font.largeTitle.weight(.bold)
-        static let navigationTitle = Font.title.weight(.semibold)
-        static let sectionTitle = Font.title2.weight(.semibold)
+        static let largeScreenTitle = Font.system(.title, design: .default).weight(.bold)
+        static let navigationTitle = Font.title2.weight(.bold)
+        static let sectionTitle = Font.title3.weight(.semibold)
         static let cardTitle = Font.headline
         static let body = Font.body
         static let secondaryBody = Font.subheadline
         static let caption = Font.caption.weight(.medium)
+        static let eyebrow = Font.caption.weight(.semibold)
+        static let tileValue = Font.system(.title, design: .rounded).weight(.semibold).monospacedDigit()
         static let metric = Font.system(.largeTitle, design: .rounded).weight(.semibold).monospacedDigit()
         static let button = Font.headline
         static let tabLabel = Font.caption2.weight(.medium)
@@ -123,7 +119,7 @@ enum Theme {
 
     enum Radius {
         static let small: CGFloat = 12
-        static let medium: CGFloat = 18
+        static let medium: CGFloat = 20
         static let large: CGFloat = 24
         static let button: CGFloat = 14
     }
@@ -136,15 +132,14 @@ enum Theme {
         static let tabIcon: CGFloat = 22
         static let prominentIcon: CGFloat = 28
         static let coachIcon: CGFloat = 26
-        static let tabBarHeight: CGFloat = 74
-        static let coachTabDiameter: CGFloat = 60
-        static let coachTabVerticalOffset: CGFloat = -10
+        static let tabBarHeight: CGFloat = 66
+        static let coachTabDiameter: CGFloat = 36
     }
 
     enum Border {
-        static let standard: CGFloat = 1
+        static let standard: CGFloat = 0.5
         static let focused: CGFloat = 2
-        static let coachKeyline: CGFloat = 3
+        static let coachKeyline: CGFloat = 1.5
     }
 
     enum Motion {
@@ -158,7 +153,7 @@ enum Theme {
     enum Opacity {
         static let disabled: Double = 0.45
         static let subtleTint: Double = 0.10
-        static let lightShadow: Double = 0.14
+        static let lightShadow: Double = 0.065
         static let darkShadow: Double = 0.24
     }
 
@@ -182,23 +177,45 @@ private extension UIColor {
     }
 }
 
+/// Apply depth only to the shape, keeping text and symbols sharp.
+private struct ElevatedSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let radius: CGFloat
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let dark = scheme == .dark
+        let edge = dark ? Color.white.opacity(0.15) : Theme.ColorToken.border.opacity(0.72)
+        content.background {
+            shape.fill(Theme.GradientToken.surface)
+                .overlay { shape.fill(Theme.GradientToken.featuredTint(tint)) }
+                .overlay {
+                    shape.strokeBorder(contrast == .increased ? Theme.ColorToken.textTertiary : edge,
+                                       lineWidth: contrast == .increased ? 1 : Theme.Border.standard)
+                }
+                .shadow(color: Color.black.opacity(dark ? Theme.Opacity.darkShadow : Theme.Opacity.lightShadow),
+                        radius: 10, y: 4)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 struct CardBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(Theme.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Theme.GradientToken.surface,
-                in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
-                    .stroke(Theme.ColorToken.border, lineWidth: Theme.Border.standard)
-            }
+            .nellSurface()
     }
 }
 
 extension View {
+    func nellSurface(radius: CGFloat = Theme.Radius.medium, tint: Color = .clear) -> some View {
+        modifier(ElevatedSurface(radius: radius, tint: tint))
+    }
+
     func card() -> some View {
         modifier(CardBackground())
     }

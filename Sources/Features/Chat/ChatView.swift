@@ -5,6 +5,7 @@ import SwiftUI
 /// confirmation cards; future workout-plan requests render editable saved-plan drafts.
 struct ChatView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Optional externally-owned engine. The shell injects one so the
     /// conversation survives tab switches instead of resetting every time the
@@ -73,7 +74,7 @@ struct ChatView: View {
                         .id("localActions")
                         if !engine.items.isEmpty {
                             Text("Conversation")
-                                .font(Theme.FontToken.cardTitle)
+                                .font(Theme.FontToken.sectionTitle)
                                 .foregroundStyle(NellPalette.textPrimary)
                                 .accessibilityAddTraits(.isHeader)
                         }
@@ -101,8 +102,8 @@ struct ChatView: View {
                         .frame(height: 1)
                         .id("bottom")
                 }
-                .padding(.horizontal)
-                .padding(.top, 8)
+                .padding(.horizontal, NellLayout.screenPadding)
+                .padding(.vertical, Theme.Spacing.xs)
             }
             .background(Theme.GradientToken.screen)
             .task {
@@ -138,28 +139,23 @@ struct ChatView: View {
         switch item {
         case .user(_, let text):
             HStack {
-                Spacer(minLength: 48)
+                Spacer(minLength: typeSize.isAccessibilitySize ? 0 : 36)
                 Text(text)
-                    .padding(.vertical, 10)
+                    .font(Theme.FontToken.body)
+                    .lineSpacing(3)
+                    .padding(.vertical, Theme.Spacing.sm)
                     .padding(.horizontal, 14)
-                    .background(Theme.GradientToken.primary(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Theme.GradientToken.primary(), in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
                     .foregroundStyle(NellPalette.onPrimary)
             }
         case .assistant(_, let text):
             HStack {
                 MarkdownMessageView(markdown: text)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 14)
-                    .background(
-                        NellPalette.surface,
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(NellPalette.border, lineWidth: Theme.Border.standard)
-                    }
-                Spacer(minLength: 48)
+                    .padding(.vertical, Theme.Spacing.sm)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .nellSurface()
+                Spacer(minLength: typeSize.isAccessibilitySize ? 0 : 36)
             }
         case .proposal(let proposal):
             ProposalCard(proposal: proposal, engine: engine)
@@ -243,22 +239,28 @@ private struct ChatEmptyState: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: "leaf.circle.fill")
-                .font(.system(size: 40))
+            NellCoachMark()
+                .frame(width: 34, height: 34)
                 .foregroundStyle(NellPalette.primary)
             Text("Tell me what you need")
-                .font(.title3.weight(.semibold))
+                .font(Theme.FontToken.navigationTitle)
+                .foregroundStyle(NellPalette.textPrimary)
             Text("Tap a suggestion to send it to \(grant.provider.name). Chat can include up to four earlier exchanges and their tool results. Older messages stay visible here.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(NellPalette.textSecondary)
+                .lineSpacing(3)
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(suggestions, id: \.self) { suggestion in
                     Button {
                         onSelectSuggestion(suggestion)
                     } label: {
                         Label(suggestion, systemImage: "arrow.turn.up.right")
-                            .font(.callout)
-                            .frame(minHeight: NellLayout.minimumTouchTarget, alignment: .leading)
+                            .font(.callout.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, Theme.Spacing.sm)
+                            .padding(.vertical, Theme.Spacing.xs)
+                            .frame(maxWidth: .infinity, minHeight: NellLayout.minimumTouchTarget, alignment: .leading)
+                            .background(NellPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(NellPalette.moss)
@@ -290,13 +292,10 @@ private struct ProposalCard: View {
             case .workoutPlan(let plan):
                 WorkoutPlanCardContent(plan: editedPlan ?? plan)
             }
+            Divider()
             footer
         }
         .card()
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1)
-        )
         .sheet(isPresented: $showingPlanEditor) {
             if let plan = effectivePlan {
                 NavigationStack {
@@ -305,14 +304,6 @@ private struct ProposalCard: View {
                     }
                 }
             }
-        }
-    }
-
-    private var borderColor: Color {
-        switch proposal.status {
-        case .pending: return Theme.evergreen.opacity(0.35)
-        case .saved: return Theme.moss.opacity(0.6)
-        case .discarded: return Color.secondary.opacity(0.2)
         }
     }
 

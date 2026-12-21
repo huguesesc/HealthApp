@@ -68,21 +68,21 @@ struct NellWorkoutPlansView: View {
     private var archivedPlans: [WorkoutPlan] { plans.filter(\.isArchived) }
 
     private func planCard(_ plan: WorkoutPlan) -> some View {
-        NellFeaturedCard(tint: NellPalette.training) {
-            HStack(spacing: Theme.Spacing.md) {
+        NellCard {
+            NellAdaptiveRow(spacing: Theme.Spacing.md) {
                 WorkoutMotionView(
                     title: plan.orderedSteps.first?.title ?? plan.title,
                     type: plan.orderedSteps.first?.type,
                     presentation: .compact
                 )
-                .frame(width: 68)
+                .frame(width: 56)
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     HStack(spacing: Theme.Spacing.xs) {
                         Text(plan.title)
                             .font(Theme.FontToken.cardTitle)
                             .foregroundStyle(NellPalette.textPrimary)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         if plan.source == .assistant {
                             Image(systemName: "sparkles")
                                 .font(.caption)
@@ -96,7 +96,7 @@ struct NellWorkoutPlansView: View {
                         Text(goal)
                             .font(Theme.FontToken.caption)
                             .foregroundStyle(NellPalette.textTertiary)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -160,8 +160,9 @@ struct NellWorkoutPlanDetailView: View {
                                     Text("\(index + 1)")
                                         .font(Theme.FontToken.caption.monospacedDigit())
                                         .foregroundStyle(NellPalette.onPrimary)
-                                        .frame(width: 24, height: 24)
-                                        .background(NellPalette.primary, in: Circle())
+                                        .padding(Theme.Spacing.xxs)
+                                        .frame(minWidth: 26, minHeight: 26)
+                                        .background(NellPalette.primary, in: Capsule())
                                     WorkoutMotionRow(
                                         title: step.title,
                                         type: step.type,
@@ -207,7 +208,7 @@ struct NellWorkoutPlanDetailView: View {
     private var planHeader: some View {
         NellFeaturedCard(tint: NellPalette.primary) {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                HStack {
+                NellAdaptiveRow {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text(plan.title)
                             .font(Theme.FontToken.navigationTitle)
@@ -225,7 +226,7 @@ struct NellWorkoutPlanDetailView: View {
                     )
                 }
 
-                HStack(spacing: Theme.Spacing.md) {
+                NellAdaptiveRow {
                     if let minutes = plan.estimatedDurationMinutes {
                         Label("\(minutes) min", systemImage: "clock")
                     }

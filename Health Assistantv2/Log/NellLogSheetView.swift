@@ -32,6 +32,7 @@ struct NellLogSheetView: View {
                 .padding(NellLayout.screenPadding)
             }
             .background(Theme.GradientToken.grouped)
+            .tint(NellPalette.primary)
             .protectDraft(hasDescriptions, closeTitle: "Done")
             .navigationDestination(for: NellLogDestination.self) { destination in
                 destination.screen {
@@ -50,6 +51,7 @@ struct NellLogSheetView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text("What would you like to log?")
                 .font(Theme.FontToken.largeScreenTitle)
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(NellPalette.textPrimary)
 
             Text("Choose what to record, then review it before saving.")
@@ -60,9 +62,9 @@ struct NellLogSheetView: View {
 
     private var categoryGrid: some View {
         LazyVGrid(
-            columns: dynamicTypeSize.isAccessibilitySize
+            columns: dynamicTypeSize >= .xxLarge
                 ? [GridItem(.flexible())]
-                : [GridItem(.flexible()), GridItem(.flexible())],
+                : [GridItem(.flexible(), spacing: Theme.Spacing.sm), GridItem(.flexible())],
             spacing: Theme.Spacing.sm
         ) {
             ForEach(NellLogCategory.allCases.filter { $0 != .cycle || profiles.first?.isCycleTrackingEnabled == true }) { category in
@@ -76,9 +78,15 @@ struct NellLogSheetView: View {
             selectedCategory = category
         } label: {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Image(systemName: category.symbol)
-                    .font(.system(size: Theme.Size.prominentIcon, weight: .semibold))
-                    .foregroundStyle(category.tint)
+                HStack {
+                    NellIconBadge(symbol: category.symbol, tint: category.tint, size: 44)
+                    Spacer()
+                    if selectedCategory == category {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(category.tint)
+                            .accessibilityHidden(true)
+                    }
+                }
 
                 Text(category.title)
                     .font(Theme.FontToken.cardTitle)
@@ -87,27 +95,18 @@ struct NellLogSheetView: View {
                 Text(category.subtitle)
                     .font(Theme.FontToken.caption)
                     .foregroundStyle(NellPalette.textSecondary)
-                    .lineLimit(2)
-
-                Spacer(minLength: 0)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
-            .background(
-                selectedCategory == category
-                    ? AnyShapeStyle(category.tint.opacity(0.12))
-                    : AnyShapeStyle(Theme.GradientToken.surface),
-                in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
-            )
+            .frame(maxWidth: .infinity, minHeight: 152, alignment: .topLeading)
+            .nellSurface(tint: selectedCategory == category ? category.tint : .clear)
             .overlay {
-                RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
-                    .stroke(
-                        selectedCategory == category ? category.tint : NellPalette.border,
-                        lineWidth: selectedCategory == category
-                            ? Theme.Border.focused
-                            : Theme.Border.standard
-                    )
+                if selectedCategory == category {
+                    RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
+                        .strokeBorder(category.tint, lineWidth: Theme.Border.focused)
+                }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(category.title), \(category.subtitle)")

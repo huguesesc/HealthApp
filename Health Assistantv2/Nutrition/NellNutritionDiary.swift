@@ -164,6 +164,12 @@ struct NellNutritionDay: Identifiable {
     var id: Date { date }
     var mealCount: Int { calories.mealCount }
 
+    /// Keep the diary headline separate from per-nutrient coverage.
+    var recordedMealsLabel: String {
+        if mealCount == 0 { return "No meals logged on this day." }
+        return "Recorded values from \(mealCount) logged \(mealCount == 1 ? "meal" : "meals")."
+    }
+
     init(date: Date, samples: [NellNutritionSample]) {
         self.date = date
         calories = NellNutritionMetric(samples.map(\.calories))

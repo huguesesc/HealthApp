@@ -1,6 +1,26 @@
 import SwiftData
 import SwiftUI
 
+/// Local to form labels so pushed screens retain their own label styles.
+struct NellSettingsLabelStyle: LabelStyle {
+    var tint: Color = NellPalette.primary
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            configuration.icon
+                .font(.body.weight(.medium))
+                .foregroundStyle(tint)
+                .frame(minWidth: 32, minHeight: 32)
+                .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
+            configuration.title
+                .foregroundStyle(NellPalette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, Theme.Spacing.xxs)
+    }
+}
+
 enum NellAppearancePreference: String, CaseIterable, Identifiable {
     case system
     case light
@@ -57,12 +77,14 @@ struct NellProfilePreferencesView: View {
                     NellPersonalHealthSettingsView()
                 } label: {
                     Label("About you", systemImage: "person.text.rectangle")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
                 }
                 .accessibilityIdentifier("settings.personalHealth")
                 NavigationLink {
                     NellCycleView()
                 } label: {
                     Label("Cycle tracking and records", systemImage: "calendar.badge.clock")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.sleep))
                 }
             } header: {
                 Text("Personal health")
@@ -75,12 +97,14 @@ struct NellProfilePreferencesView: View {
                     ProfileView()
                 } label: {
                     Label("Edit coaching profile", systemImage: "list.clipboard")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
                 }
 
                 NavigationLink {
                     HealthConsiderationsView()
                 } label: {
                     Label("Movement considerations", systemImage: "figure.mind.and.body")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.training))
                 }
 
                 if let profile = profiles.first {
@@ -103,6 +127,8 @@ struct NellProfilePreferencesView: View {
                 Text("Onboarding writes its confirmed choices into this same profile. Nell Coach reads this profile rather than a separate preference copy.")
             }
         }
+        .listSectionSpacing(Theme.Spacing.section)
+        .environment(\.defaultMinListRowHeight, 54)
         .scrollContentBackground(.hidden)
         .background(Theme.GradientToken.grouped)
         .navigationTitle("Personalisation")
@@ -130,6 +156,7 @@ struct NellAppearanceSettingsView: View {
                     } label: {
                         HStack {
                             Label(preference.title, systemImage: preference.symbol)
+                                .labelStyle(NellSettingsLabelStyle())
                                 .foregroundStyle(NellPalette.textPrimary)
                             Spacer()
                             if appearance == preference.rawValue {
@@ -139,6 +166,7 @@ struct NellAppearanceSettingsView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(appearance == preference.rawValue ? NellPalette.elevatedSurface : NellPalette.surface)
                     .accessibilityAddTraits(appearance == preference.rawValue ? .isSelected : [])
                 }
             } header: {
@@ -149,9 +177,13 @@ struct NellAppearanceSettingsView: View {
 
             Section("Accessibility") {
                 Label("Dynamic Type is supported throughout the Nell component system.", systemImage: "textformat.size")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
                 Label("Reduce Motion disables decorative motion where implemented.", systemImage: "figure.walk.motion")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
             }
         }
+        .listSectionSpacing(Theme.Spacing.section)
+        .environment(\.defaultMinListRowHeight, 54)
         .scrollContentBackground(.hidden)
         .background(Theme.GradientToken.grouped)
         .navigationTitle("Appearance")
@@ -163,23 +195,28 @@ struct NellPrivacySettingsView: View {
         Form {
             Section("Local data") {
                 Label("Health, nutrition and training records are stored locally by default.", systemImage: "iphone")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
                 Label("Connected service keys are stored in the device Keychain.", systemImage: "key.horizontal")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.sleep))
                 NavigationLink {
                     NellDevicePrivacyView()
                 } label: {
                     Label("App lock and screen privacy", systemImage: "lock.rectangle")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
                 }
                 .accessibilityIdentifier("privacy.device")
                 NavigationLink {
                     NellDataControlView()
                 } label: {
                     Label("Your data and export", systemImage: "square.and.arrow.up")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
                 }
                 .accessibilityIdentifier("privacy.data")
                 NavigationLink {
                     NellDataResetView()
                 } label: {
                     Label("Erase local health records", systemImage: "trash")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.destructive))
                 }
                 .accessibilityIdentifier("privacy.reset")
             }
@@ -206,6 +243,8 @@ struct NellPrivacySettingsView: View {
                 Text("Do not rely on Nell for emergencies or urgent health decisions.")
             }
         }
+        .listSectionSpacing(Theme.Spacing.section)
+        .environment(\.defaultMinListRowHeight, 54)
         .scrollContentBackground(.hidden)
         .background(Theme.GradientToken.grouped)
         .navigationTitle("Privacy and Safety")
@@ -241,6 +280,7 @@ struct NellAboutView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Label("Exercise catalogue debug gallery", systemImage: "ladybug")
+                            .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
                             .font(Theme.FontToken.cardTitle)
                             .foregroundStyle(NellPalette.primary)
                         Text("DEBUG-only inspector for stable IDs, aliases, media and fallback states.")

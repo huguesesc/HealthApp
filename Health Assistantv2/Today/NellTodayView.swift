@@ -74,24 +74,26 @@ private struct NellTodayContent: View {
     private var greetingHeader: some View {
         HStack(alignment: .center, spacing: Theme.Spacing.md) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
+                    .font(Theme.FontToken.eyebrow)
+                    .tracking(0.6)
+                    .foregroundStyle(NellPalette.primary)
+
                 Text(greetingTitle)
                     .font(Theme.FontToken.largeScreenTitle)
                     .foregroundStyle(NellPalette.textPrimary)
 
-                Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
+                Text(todayHeadline)
                     .font(Theme.FontToken.secondaryBody)
                     .foregroundStyle(NellPalette.textSecondary)
-
-                Text(todayHeadline)
-                    .font(Theme.FontToken.caption)
-                    .foregroundStyle(NellPalette.primary)
             }
 
-            Spacer(minLength: Theme.Spacing.xs)
+            Spacer(minLength: 0)
 
             if !dynamicTypeSize.isAccessibilitySize {
                 NellMascotView(pose: .wave)
-                    .frame(width: 80, height: 80)
+                    .frame(width: 60, height: 60)
+                    .background(NellPalette.nutrition.opacity(0.08), in: Circle())
             }
         }
         .accessibilityElement(children: .combine)
@@ -106,12 +108,7 @@ private struct NellTodayContent: View {
                 subtitle: health.isAvailable ? "Apple Health · \(health.message)" : health.message
             )
 
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: Theme.Spacing.sm
-            ) {
+            NellMetricRow {
                 NellMetricTile(
                     title: "Energy",
                     value: energyValue,
@@ -126,6 +123,8 @@ private struct NellTodayContent: View {
                     systemImage: "moon.fill",
                     tint: NellPalette.sleep
                 )
+            }
+            NellMetricRow {
                 NellMetricTile(
                     title: "Steps",
                     value: stepsValue,
@@ -157,9 +156,8 @@ private struct NellTodayContent: View {
         NavigationLink { CheckInView() } label: {
             NellCard {
                 HStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: checkInToday == nil ? "face.smiling" : "checkmark.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(checkInToday == nil ? NellPalette.primary : NellPalette.nutrition)
+                    NellIconBadge(symbol: checkInToday == nil ? "face.smiling" : "checkmark.circle.fill",
+                                  tint: checkInToday == nil ? NellPalette.primary : NellPalette.nutrition)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(checkInToday == nil ? "Quick check-in" : "Today's check-in")
@@ -168,7 +166,7 @@ private struct NellTodayContent: View {
                         Text(checkInSummary)
                             .font(Theme.FontToken.secondaryBody)
                             .foregroundStyle(NellPalette.textSecondary)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Spacer()
@@ -187,9 +185,8 @@ private struct NellTodayContent: View {
 
             NellCard {
                 HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                    Image(systemName: streak > 0 ? "flame.fill" : "leaf.fill")
-                        .font(.title2)
-                        .foregroundStyle(streak > 0 ? NellPalette.amber : NellPalette.primary)
+                    NellIconBadge(symbol: streak > 0 ? "flame.fill" : "leaf.fill",
+                                  tint: streak > 0 ? NellPalette.amber : NellPalette.primary)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text(streakTitle(streak))
@@ -218,31 +215,30 @@ private struct NellTodayContent: View {
 
     private func resumeCard(_ session: ActiveWorkoutSession) -> some View {
         NavigationLink { NellActiveWorkoutContainerView(session: session) } label: {
-            NellFeaturedCard(tint: NellPalette.training) {
-                HStack(spacing: Theme.Spacing.md) {
-                    WorkoutMotionView(
-                        title: session.currentStep?.title ?? session.titleSnapshot,
-                        type: session.currentStep?.type,
-                        presentation: .compact
-                    )
-                    .frame(width: 66)
+            NellFeaturedCard {
+                NellAdaptiveRow {
+                    NellWorkoutProgressBadge(session: session)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         NellStatusChip(
                             title: session.status.displayName,
-                            tone: session.status == .paused ? .attention : .positive
+                            tone: session.status == .paused ? .attention : .positive,
+                            symbol: session.status == .paused ? "pause.fill" : "play.fill"
                         )
                         Text(session.titleSnapshot)
-                            .font(Theme.FontToken.cardTitle)
+                            .font(Theme.FontToken.sectionTitle)
                             .foregroundStyle(NellPalette.textPrimary)
                         Text("\(Int(session.progressFraction * 100))% resolved · \(elapsedLabel(session.elapsedSeconds()))")
-                            .font(Theme.FontToken.caption)
+                            .font(Theme.FontToken.secondaryBody.monospacedDigit())
                             .foregroundStyle(NellPalette.textSecondary)
                     }
 
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(NellPalette.textTertiary)
+                    if dynamicTypeSize < .xxLarge {
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(Theme.FontToken.eyebrow)
+                            .foregroundStyle(NellPalette.textTertiary)
+                    }
                 }
             }
         }

@@ -18,20 +18,18 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            profileSection
-            experienceSection
-            NavigationLink {
-                NellWorkoutActivitySettingsView()
-            } label: {
-                Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
-            }
-            coachConnectionSection
-            appleHealthSection
-            privacySection
+            profileSection.listRowBackground(NellPalette.surface)
+            experienceSection.listRowBackground(NellPalette.surface)
+            coachConnectionSection.listRowBackground(NellPalette.surface)
+            appleHealthSection.listRowBackground(NellPalette.surface)
+            privacySection.listRowBackground(NellPalette.surface)
         }
+        .listSectionSpacing(Theme.Spacing.section)
+        .environment(\.defaultMinListRowHeight, 54)
         .scrollContentBackground(.hidden)
         .background(Theme.GradientToken.grouped)
         .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $replayingSetup) {
             NellOnboardingView(mode: .replay)
         }
@@ -43,6 +41,7 @@ struct SettingsView: View {
                 NellProfilePreferencesView()
             } label: {
                 Label("Personalisation and profile", systemImage: "person.crop.circle")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
             }
             .accessibilityIdentifier("settings.profile")
 
@@ -50,6 +49,7 @@ struct SettingsView: View {
                 WorkoutLocationsView()
             } label: {
                 Label("Equipment and locations", systemImage: "mappin.and.ellipse")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.training))
             }
         }
     }
@@ -60,12 +60,21 @@ struct SettingsView: View {
                 NellAppearanceSettingsView()
             } label: {
                 Label("Appearance and accessibility", systemImage: "circle.lefthalf.filled")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.sleep))
             }
 
             Button {
                 replayingSetup = true
             } label: {
                 Label("Show first-run setup again", systemImage: "arrow.counterclockwise")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
+            }
+
+            NavigationLink {
+                NellWorkoutActivitySettingsView()
+            } label: {
+                Label("Lock Screen & Live Activities", systemImage: "lock.rectangle")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
             }
         }
     }
@@ -90,18 +99,21 @@ struct SettingsView: View {
                         }
                     }
                 } icon: { Image(systemName: "key.horizontal") }
+                .labelStyle(NellSettingsLabelStyle(tint: NellPalette.sleep))
             }
             .accessibilityIdentifier("settings.ai.connection")
             NavigationLink {
                 NellAIUsageView()
             } label: {
                 Label("AI usage and budget", systemImage: "chart.bar.xaxis")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.amberInk))
             }
             .accessibilityIdentifier("settings.ai.usage")
             NavigationLink {
                 NellAISetupGuideView()
             } label: {
                 Label("AI setup guide", systemImage: "book.closed")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.sleep))
             }
             .accessibilityIdentifier("settings.ai.guide")
         } header: {
@@ -180,6 +192,7 @@ struct SettingsView: View {
                 NellPrivacySettingsView()
             } label: {
                 Label("Privacy and safety", systemImage: "lock.shield")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
             }
             .accessibilityIdentifier("settings.privacy")
 
@@ -187,6 +200,7 @@ struct SettingsView: View {
                 NellAboutView()
             } label: {
                 Label("About Nell", systemImage: "info.circle")
+                    .labelStyle(NellSettingsLabelStyle(tint: NellPalette.primary))
             }
 
             Text("Nell does not diagnose or replace professional care.")

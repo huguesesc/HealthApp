@@ -37,18 +37,18 @@ struct NellDataControlView: View {
 
     var body: some View {
         NellScreen {
-            NellSectionHeader(title: "Your data", subtitle: "See what Nell stores and choose which records to export.")
             NellFeaturedCard(tint: NellPalette.primary) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Label("Local health records", systemImage: "lock.shield")
-                        .font(Theme.FontToken.cardTitle)
+                        .labelStyle(NellSettingsLabelStyle())
+                        .font(Theme.FontToken.eyebrow)
                     if loadFailed {
                         Text("Record inventory unavailable. Refresh before exporting.")
                             .font(Theme.FontToken.secondaryBody)
                             .foregroundStyle(NellPalette.textSecondary)
                     } else {
                         Text("\(counts.values.reduce(0, +)) saved records")
-                            .font(Theme.FontToken.metric)
+                            .font(Theme.FontToken.tileValue)
                             .foregroundStyle(NellPalette.textPrimary)
                             .accessibilityIdentifier("privacy.data.total")
                         Text("Exporting does not use AI, credits or a Nell server.")
@@ -63,6 +63,9 @@ struct NellDataControlView: View {
                     NellPDFReportView()
                 } label: {
                     Label("Create a PDF report", systemImage: "doc.richtext")
+                        .labelStyle(NellSettingsLabelStyle(tint: NellPalette.sleep))
+                        .frame(maxWidth: .infinity, minHeight: NellLayout.minimumTouchTarget, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("privacy.pdf.report")
@@ -87,8 +90,8 @@ struct NellDataControlView: View {
                                     .foregroundStyle(NellPalette.textSecondary)
                                 if let count = counts[group] {
                                     Text("\(count) records")
-                                        .font(Theme.FontToken.caption)
-                                        .foregroundStyle(NellPalette.textSecondary)
+                                        .font(Theme.FontToken.eyebrow.monospacedDigit())
+                                        .foregroundStyle(NellPalette.primary)
                                 }
                             }
                         }
@@ -102,7 +105,7 @@ struct NellDataControlView: View {
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Label("Export as JSON", systemImage: "doc.text")
-                        .font(Theme.FontToken.cardTitle)
+                        .font(Theme.FontToken.sectionTitle)
                     Text("The file is readable data, not an encrypted backup. Keep it private. Choosing iCloud Drive or another destination may copy it outside this device. Selected notes may mention other sensitive topics.")
                         .font(Theme.FontToken.secondaryBody)
                         .foregroundStyle(NellPalette.textSecondary)

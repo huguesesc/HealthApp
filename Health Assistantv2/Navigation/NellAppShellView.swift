@@ -23,20 +23,16 @@ struct NellAppShellView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !workoutFocused {
-                        Color.clear.frame(height: Theme.Size.tabBarHeight + Theme.Spacing.sm)
+                        NellTabBar(selection: Binding(
+                            get: { selection },
+                            set: { tab in
+                                if drafts.hasChanges { pendingTab = tab } else { selection = tab }
+                            }
+                        )) {
+                            presentedSheet = .log
+                        }
                     }
                 }
-
-            if !workoutFocused {
-                NellTabBar(selection: Binding(
-                    get: { selection },
-                    set: { tab in
-                        if drafts.hasChanges { pendingTab = tab } else { selection = tab }
-                    }
-                )) {
-                    presentedSheet = .log
-                }
-            }
         }
         .confirmationDialog("Discard unsaved changes and switch tabs?", isPresented: Binding(
             get: { pendingTab != nil }, set: { if !$0 { pendingTab = nil } }
@@ -62,6 +58,7 @@ struct NellAppShellView: View {
             switch sheet {
             case .log:
                 NellLogSheetView()
+                    .tint(NellPalette.primary)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
                     .presentationBackground(Theme.GradientToken.grouped)
@@ -149,7 +146,6 @@ private struct NellTabBar: View {
     @Binding var selection: NellAppSection
     let onLog: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -160,16 +156,19 @@ private struct NellTabBar: View {
             standardTab(.nutrition)
             standardTab(.train)
         }
-        .frame(height: Theme.Size.tabBarHeight)
+        .padding(.vertical, Theme.Spacing.xs)
+        .frame(minHeight: Theme.Size.tabBarHeight)
         .padding(.horizontal, Theme.Spacing.xs)
-        .background(.ultraThinMaterial)
-        .background(NellPalette.surface.opacity(colorScheme == .dark ? 0.97 : 0.95))
+        .background {
+            NellPalette.surface
+                .ignoresSafeArea(edges: .bottom)
+                .shadow(color: Color.black.opacity(0.06), radius: 10, y: -3)
+        }
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(NellPalette.border)
                 .frame(height: Theme.Border.standard)
         }
-        .ignoresSafeArea(edges: .bottom)
     }
 
     private func standardTab(_ section: NellAppSection) -> some View {
@@ -183,7 +182,7 @@ private struct NellTabBar: View {
             VStack(spacing: Theme.Spacing.xxs) {
                 Image(systemName: selection == section ? section.selectedSymbol : section.symbol)
                     .font(.system(size: Theme.Size.tabIcon, weight: selection == section ? .semibold : .medium))
-                    .frame(width: 44, height: 30)
+                    .frame(width: 44, height: Theme.Size.coachTabDiameter)
                     .background {
                         if selection == section {
                             Capsule().fill(NellPalette.primary.opacity(0.13))
@@ -191,11 +190,7 @@ private struct NellTabBar: View {
                     }
                     .accessibilityHidden(true)
 
-                Text(section.rawValue)
-                    .font(Theme.FontToken.tabLabel.weight(selection == section ? .semibold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                tabLabel(section)
             }
             .foregroundStyle(selection == section ? NellPalette.primary : NellPalette.textTertiary)
             .frame(maxWidth: .infinity)
@@ -204,6 +199,7 @@ private struct NellTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(section.rawValue)
+        .accessibilityShowsLargeContentViewer { Label(section.rawValue, systemImage: section.symbol) }
         .accessibilityAddTraits(selection == section ? .isSelected : [])
         .accessibilityIdentifier("shell.tab.\(section.rawValue.lowercased())")
     }
@@ -213,45 +209,37 @@ private struct NellTabBar: View {
             select(.coach)
         } label: {
             VStack(spacing: Theme.Spacing.xxs) {
-                ZStack {
-                    Circle()
-                        .fill(NellPalette.surface)
+                NellAssetImage(asset: .coachMark)
+                    .clipShape(Circle())
+                    .frame(width: Theme.Size.coachTabDiameter, height: Theme.Size.coachTabDiameter)
+                    .background(selection == .coach ? NellPalette.primary.opacity(0.12) : Color.clear, in: Circle())
+                    .overlay {
+                        if selection == .coach {
+                            Circle().strokeBorder(NellPalette.primary, lineWidth: Theme.Border.coachKeyline)
+                        }
+                    }
 
-                    Circle()
-                        .stroke(
-                            selection == .coach ? NellPalette.primary : NellPalette.border,
-                            lineWidth: Theme.Border.coachKeyline
-                        )
-
-                    NellAssetImage(asset: .coachMark)
-                        .clipShape(Circle())
-                        .padding(4)
-                }
-                .frame(width: Theme.Size.coachTabDiameter, height: Theme.Size.coachTabDiameter)
-                .shadow(
-                    color: Color.black.opacity(colorScheme == .dark
-                        ? Theme.Opacity.darkShadow
-                        : Theme.Opacity.lightShadow),
-                    radius: 12,
-                    y: 4
-                )
-                .offset(y: Theme.Size.coachTabVerticalOffset)
-
-                Text(NellAppSection.coach.rawValue)
-                    .font(Theme.FontToken.tabLabel.weight(selection == .coach ? .semibold : .medium))
-                    .lineLimit(1)
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                    .foregroundStyle(selection == .coach ? NellPalette.primary : NellPalette.textTertiary)
-                    .offset(y: Theme.Size.coachTabVerticalOffset)
+                tabLabel(.coach)
             }
+            .foregroundStyle(selection == .coach ? NellPalette.primary : NellPalette.textTertiary)
+            .frame(minHeight: NellLayout.minimumTouchTarget)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Nell")
+        .accessibilityShowsLargeContentViewer { Text("Nell") }
         .accessibilityAddTraits(selection == .coach ? .isSelected : [])
         .accessibilityHint("Open Nell for local actions or conversation")
         .accessibilityIdentifier("shell.tab.nell")
+    }
+
+    private func tabLabel(_ section: NellAppSection) -> some View {
+        Text(section.rawValue)
+            .font(Theme.FontToken.tabLabel.weight(selection == section ? .bold : .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private func select(_ section: NellAppSection) {

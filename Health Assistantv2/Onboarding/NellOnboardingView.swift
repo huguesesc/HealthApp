@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct NellOnboardingView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     let mode: NellOnboardingMode
@@ -73,7 +74,7 @@ struct NellOnboardingView: View {
                 .tag(5)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
-        .animation(.easeInOut(duration: Theme.Motion.tabTransition), value: step)
+        .animation(reduceMotion ? nil : .easeInOut(duration: Theme.Motion.tabTransition), value: step)
     }
 
     private func reviewPage(_ changes: NellOnboardingChanges) -> some View {
@@ -101,17 +102,18 @@ struct NellOnboardingView: View {
                     Button("Cancel", role: .cancel) { dismiss() }
                 } else {
                     Text("Set up Nell")
-                        .font(Theme.FontToken.caption)
+                        .font(Theme.FontToken.eyebrow)
+                        .tracking(0.5)
                         .foregroundStyle(NellPalette.textSecondary)
                 }
                 Spacer()
                 Text("\(step + 1) of \(finalStep + 1)")
-                    .font(Theme.FontToken.caption)
+                    .font(Theme.FontToken.eyebrow.monospacedDigit())
                     .foregroundStyle(NellPalette.textTertiary)
             }
 
             ProgressView(value: Double(step + 1), total: Double(finalStep + 1))
-                .tint(NellPalette.primary)
+                .progressViewStyle(NellBarStyle())
                 .accessibilityLabel("Onboarding progress")
         }
         .padding(.horizontal, NellLayout.screenPadding)
@@ -126,7 +128,7 @@ struct NellOnboardingView: View {
     }
 
     private var onboardingControls: some View {
-        HStack(spacing: Theme.Spacing.sm) {
+        NellAdaptiveRow {
             if step > 0 {
                 Button("Back") {
                     message = nil
@@ -190,7 +192,9 @@ private struct WelcomeOnboardingPage: View {
                 NellBrandLockup(showsDescriptor: true)
 
                 NellMascotView(pose: .wave)
-                    .frame(width: 184, height: 184)
+                    .frame(width: 128, height: 128)
+                    .padding(Theme.Spacing.md)
+                    .background(Theme.GradientToken.featuredTint(NellPalette.primary), in: Circle())
 
                 VStack(spacing: Theme.Spacing.sm) {
                     Text("Health guidance that starts with your context")
@@ -235,10 +239,7 @@ private struct GoalsOnboardingPage: View {
                             toggle(goal)
                         } label: {
                             HStack(spacing: Theme.Spacing.md) {
-                                Image(systemName: goal.symbol)
-                                    .font(.title3)
-                                    .foregroundStyle(NellPalette.primary)
-                                    .frame(width: 34)
+                                NellIconBadge(symbol: goal.symbol)
 
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                     Text(goal.title)
@@ -255,17 +256,7 @@ private struct GoalsOnboardingPage: View {
                                     .foregroundStyle(selectedGoals.contains(goal) ? NellPalette.primary : NellPalette.textTertiary)
                             }
                             .padding(Theme.Spacing.md)
-                            .background(
-                                selectedGoals.contains(goal) ? NellPalette.primary.opacity(0.10) : NellPalette.surface,
-                                in: RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: NellLayout.cardRadius, style: .continuous)
-                                    .stroke(
-                                        selectedGoals.contains(goal) ? NellPalette.primary : NellPalette.border,
-                                        lineWidth: Theme.Border.standard
-                                    )
-                            }
+                            .nellSurface(tint: selectedGoals.contains(goal) ? NellPalette.primary : .clear)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selectedGoals.contains(goal) ? .isSelected : [])
@@ -323,11 +314,7 @@ private struct TrainingOnboardingPage: View {
                                     .foregroundStyle(trainingContext == context ? NellPalette.primary : NellPalette.textTertiary)
                             }
                             .padding(Theme.Spacing.md)
-                            .background(NellPalette.surface, in: RoundedRectangle(cornerRadius: NellLayout.cardRadius))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: NellLayout.cardRadius)
-                                    .stroke(trainingContext == context ? NellPalette.primary : NellPalette.border)
-                            }
+                            .nellSurface(tint: trainingContext == context ? NellPalette.primary : .clear)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(trainingContext == context ? .isSelected : [])
@@ -431,6 +418,7 @@ private struct OnboardingTitle: View {
                 .foregroundStyle(NellPalette.textPrimary)
 
             Text(subtitle)
+                .lineSpacing(3)
                 .font(Theme.FontToken.secondaryBody)
                 .foregroundStyle(NellPalette.textSecondary)
         }
@@ -445,10 +433,7 @@ private struct IntegrationExplanationCard: View {
     var body: some View {
         NellCard {
             HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                Image(systemName: symbol)
-                    .font(.title2)
-                    .foregroundStyle(NellPalette.primary)
-                    .frame(width: 42)
+                NellIconBadge(symbol: symbol)
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text(title)

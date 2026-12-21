@@ -194,9 +194,9 @@ Scope:
 
 Expected files:
 
-- `Health Assistantv2/ExerciseCatalog/ExerciseDefinition.swift`
-- `Health Assistantv2/ExerciseCatalog/ExerciseCatalog.swift`
-- `Health Assistantv2/ExerciseCatalog/ExerciseAssetManifest.swift`
+- `Health Assistantv2/ExerciseCatalog/Domain/ExerciseDefinition.swift`
+- `Health Assistantv2/ExerciseCatalog/Loading/ExerciseCatalogLoader.swift`
+- `Health Assistantv2/ExerciseCatalog/Domain/ExerciseMediaDefinition.swift`
 - existing workout-motion registry and tests
 
 Acceptance criteria:
