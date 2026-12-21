@@ -185,9 +185,8 @@ enum ChatItem: Identifiable {
 
 // MARK: - Engine
 
-/// The send → tool-loop → confirm cycle behind ChatView. Holds the API history
-/// (`[ChatTurn]`) and the display list; executes tools against
-/// `HealthDataRepository`; writes happen only when the user confirms a card.
+/// Outbound history is independent of the visible transcript. Tools only draft
+/// cards. Writes happen when the user confirms a card.
 @MainActor
 @Observable
 final class ChatEngine {
@@ -204,7 +203,8 @@ final class ChatEngine {
     @ObservationIgnored private var pathObserver: NellChatPathObserver?
     #endif
 
-    private var history: [ChatTurn] = []
+    private(set) var contextBreaks: Set<UUID> = []
+    private var history = NellChatWindow()
     private var historyGrant: NellAIConsent?
     private var historyDemographicPermission = false
     private let modelContext: ModelContext
@@ -234,11 +234,26 @@ final class ChatEngine {
     func refreshAvailability() {
         let state = service.availability(networkAvailable: networkAvailable)
         if availability != state { availability = state }
-        if let historyGrant, historyGrant != state.grant {
-            history.removeAll()
-            self.historyGrant = nil
-            generatedWorkoutValidationContext = nil
+        // Network and budget pauses alone do not revoke the checkpoint.
+        if historyGrant != nil {
+            invalidateHistoryIfNeeded(grant: state.grant ?? service.active(), demographics: demographicPermission)
         }
+    }
+
+    private func invalidateHistoryIfNeeded(grant: NellAIConsent?, demographics: Bool) {
+        guard historyGrant != nil else { return }
+        if historyGrant != grant || historyDemographicPermission != demographics ||
+            localDataGeneration != NellLocalDataGeneration.current {
+            if let last = items.last { contextBreaks.insert(last.id) }
+            resetHistory()
+        }
+    }
+
+    private func resetHistory() {
+        history = NellChatWindow()
+        historyGrant = nil
+        historyDemographicPermission = false
+        generatedWorkoutValidationContext = nil
     }
 
     #if DEBUG
@@ -275,9 +290,8 @@ final class ChatEngine {
         for case .proposal(let card) in items { discard(card) }
         draft = ""
         items.removeAll()
-        history.removeAll()
-        historyGrant = nil
-        generatedWorkoutValidationContext = nil
+        contextBreaks.removeAll()
+        resetHistory()
         errorMessage = nil
     }
 
@@ -304,19 +318,34 @@ final class ChatEngine {
             errorMessage = AIErrorMessage.describe(AIClientError.requestTooLarge, operation: "message")
             return nil
         }
-        items.append(.user(UUID(), trimmed))
         let demographics = demographicPermission
-        if historyGrant != grant || historyDemographicPermission != demographics {
-            history.removeAll()
-            historyGrant = grant
-            historyDemographicPermission = demographics
+        invalidateHistoryIfNeeded(grant: grant, demographics: demographics)
+        let current = ChatExchange(userText: trimmed)
+        var window = history
+        let first: NellChatRequest
+        do {
+            // Escaping can make a short UTF-8 message too large on the wire.
+            var guidance = grant.groups.isEmpty
+                ? "No saved records are authorized. Do not request or imply access to them."
+                : "Only use the supplied tools. Never imply access to other saved records."
+            if !NellCoachToolPolicy.allows("propose_workout_plan", groups: grant.groups) {
+                guidance += " Offer general suggestions. Saved workout-plan drafting requires profile and training location access."
+            }
+            first = try window.prepare(current, grant: grant, tools: Self.tools,
+                                       system: Self.systemPrompt + "\n" + guidance)
+        } catch {
+            errorMessage = AIErrorMessage.describe(error, operation: "message")
+            return nil
         }
 
-        let checkpoint = history
-        history.append(ChatTurn(role: .user, content: [.text(trimmed)]))
+        items.append(.user(UUID(), trimmed))
+        historyGrant = grant
+        historyDemographicPermission = demographics
         generatedWorkoutValidationContext = nil
         isThinking = true
-        return Task { await runLoop(grant: grant, demographics: demographics, checkpoint: checkpoint) }
+        return Task {
+            await runLoop(first: first, current: current, window: window, demographics: demographics)
+        }
     }
 
     private func checkGrant(_ grant: NellAIConsent, demographics: Bool) throws {
@@ -324,17 +353,17 @@ final class ChatEngine {
         guard localDataGeneration == NellLocalDataGeneration.current,
               !NellAIRequestCoordinator.shared.isBackgrounded,
               historyGrant == grant, service.active() == grant,
-              demographicPermission == demographics else {
+              historyDemographicPermission == demographics, demographicPermission == demographics else {
             throw AIClientError.connectionChanged
         }
     }
 
-    private func runLoop(grant: NellAIConsent, demographics: Bool, checkpoint: [ChatTurn]) async {
-        let allowedTools = Self.tools.filter {
-            NellCoachToolPolicy.allows($0.name, savedContext: grant.savedContext)
-        }
-        let system = Self.systemPrompt + (grant.savedContext ? "" :
-            "\nThe user has not authorized access to saved records. Do not request or imply access to them. Offer general suggestions; saved workout-plan drafting requires context permission.")
+    private func runLoop(first: NellChatRequest, current: ChatExchange, window: NellChatWindow,
+                         demographics: Bool) async {
+        let grant = first.grant
+        var window = window
+        var current = current
+        var request = first
         defer {
             isThinking = false
             refreshAvailability()
@@ -342,48 +371,40 @@ final class ChatEngine {
         do {
             // No hidden retries, and every round passes the budget gate.
             for round in 0..<8 {
-                try checkGrant(grant, demographics: demographics)
                 refreshAvailability()
+                try checkGrant(grant, demographics: demographics)
                 guard availability.grant == grant else { throw AIClientError.connectionChanged }
-                let reply = try await service.reply(grant, history, allowedTools, system)
+                let reply = try await service.send(request)
                 try checkGrant(grant, demographics: demographics)
 
-                var assistantContent: [ChatContent] = []
-                if !reply.text.isEmpty {
-                    assistantContent.append(.text(reply.text))
-                    items.append(.assistant(UUID(), reply.text))
+                if !reply.text.isEmpty { items.append(.assistant(UUID(), reply.text)) }
+                if reply.toolCalls.isEmpty {
+                    try window.commit(ChatExchange.Completed(current, final: reply))
+                    history = window
+                    return
                 }
-                for call in reply.toolCalls { assistantContent.append(.toolUse(call)) }
-                history.append(ChatTurn(role: .assistant, content: assistantContent,
-                    providerMetadataJSON: reply.providerMetadataJSON))
 
-                guard !reply.toolCalls.isEmpty else { return }
-                // Do not execute a final tool batch if its results cannot be
-                // returned in the bounded loop.
+                // Do not execute a batch if its results cannot be returned.
                 guard round < 7 else { throw AIClientError.incompleteReply }
-                var results: [ChatContent] = []
+                var results: [String] = []
                 for call in reply.toolCalls {
                     try checkGrant(grant, demographics: demographics)
-                    let result: String
-                    if allowedTools.contains(where: { $0.name == call.name }),
+                    if request.tools.contains(where: { $0.name == call.name }),
                        call.inputJSON.utf8.count <= 16_384 {
-                        let value = await execute(call)
+                        let value = await execute(call, includeEnvironment: grant.groups.contains(.environments))
                         try checkGrant(grant, demographics: demographics)
-                        result = value.utf8.count <= 24_576 ? value :
-                            "The requested context exceeds Nell's size limit. Ask for a narrower period or fewer records."
+                        results.append(value.utf8.count <= 24_576 ? value :
+                            "The requested context exceeds Nell's size limit. Ask for a narrower period or fewer records.")
                     } else {
-                        result = "This tool is unavailable, unauthorized or its input is too large."
+                        results.append("This tool is unavailable, unauthorized or its input is too large.")
                     }
-                    results.append(.toolResult(toolUseID: call.id, text: result))
                 }
-                history.append(ChatTurn(role: .user, content: results))
+                try current.append(reply, results: results)
+                request = try window.prepare(current, grant: grant, tools: first.tools, system: first.system)
             }
         } catch {
-            // Restore a complete prior turn boundary. Do not retry failed
-            // billable calls or replay a partial tool exchange.
-            let unchanged = historyGrant == grant && service.active() == grant &&
-                demographicPermission == demographics
-            history = unchanged ? checkpoint : []
+            // The checkpoint is unchanged. The deferred refresh drops it if
+            // authorization changed, even for cancelled or failed exchanges.
             generatedWorkoutValidationContext = nil
             errorMessage = AIErrorMessage.describe(error, operation: "Coach response")
         }
@@ -391,7 +412,7 @@ final class ChatEngine {
 
     // MARK: Tool execution
 
-    func execute(_ call: ChatToolCall) async -> String {
+    func execute(_ call: ChatToolCall, includeEnvironment: Bool = false) async -> String {
         guard localDataGeneration == NellLocalDataGeneration.current else {
             return "Error: this conversation is no longer current."
         }
@@ -548,7 +569,16 @@ final class ChatEngine {
             )
 
         case "get_workout_plans":
-            let snapshots = repo.workoutPlanSnapshots(limit: 20)
+            var snapshots = repo.workoutPlanSnapshots(limit: 20)
+            if !includeEnvironment {
+                for index in snapshots.indices {
+                    snapshots[index].location = nil
+                    snapshots[index].equipmentSummary = nil
+                    for step in snapshots[index].steps.indices {
+                        snapshots[index].steps[step].equipment = nil
+                    }
+                }
+            }
             return snapshots.isEmpty
                 ? "The user has no active saved workout plans yet."
                 : encodeJSON(snapshots, failure: "workout plans")

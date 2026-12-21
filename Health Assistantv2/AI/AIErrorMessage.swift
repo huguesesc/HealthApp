@@ -30,7 +30,7 @@ enum AIErrorMessage {
         case AIClientError.connectionChanged:
             return "Your AI connection or permissions changed. Start a new request."
         case AIClientError.contextNotAuthorized:
-            return "Allow saved health context in AI connection settings to use this action."
+            return "Review sharing permissions in AI connection settings. Daily summaries require Health summaries."
         case AIClientError.budgetExceeded:
             return "This request would exceed your local estimated monthly budget. Review AI usage in Settings."
         case AIClientError.usageUnavailable:
@@ -38,7 +38,7 @@ enum AIErrorMessage {
         case AIClientError.storageFailure:
             return "Could not safely read or save AI settings or usage. No further request was started."
         case AIClientError.likelySecretInContent:
-            return "Your request appears to contain an API key. Remove the credential from the text before sending it."
+            return "A possible credential was blocked. Check your message and any shared notes for keys or tokens."
         case AIClientError.responseTooLarge:
             return "The provider response exceeded Nell's safety limit. Try a shorter request."
         case AIClientError.requestTooLarge:

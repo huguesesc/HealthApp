@@ -185,19 +185,19 @@ struct NellPrivacySettingsView: View {
             }
 
             Section("Connected AI") {
-                Text("Offline mode never sends model requests. Connecting an AI provider requires separate permission for messages and optional saved context, including health, nutrition, training, profile notes and compact Apple Health summaries.")
+                Text("Offline mode never sends model requests. You choose a provider and allow messages first. Health summaries, profile and health notes, training locations and saved plans each have a separate switch.")
                 Text("Direct provider keys are a development-only experiment. Provider policies govern retention of transmitted data; disconnecting cannot recall information already sent.")
                 NavigationLink("Manage AI permissions") { NellAIConnectionView() }
                 NavigationLink("View local usage estimates") { NellAIUsageView() }
             }
 
             Section("Sensitive personal information") {
-                Text("Sex and approximate age require both saved-context permission for the active provider and the separate personal-health sharing option. Turning it off stops future profile reads from including these fields; previously shared messages may remain in the conversation or service records.")
+                Text("Sex and approximate age require both profile access for the provider and separate permission in Personal health. The exact birthday is excluded from automatic snapshots. Changing sharing starts a fresh provider conversation.")
                 Text("Cycle records remain in Nell's local database and are not automatically sent to the Coach. Turning off tracking hides its daily shortcuts; you can review or delete past records in Personalisation.")
             }
 
             Section("Apple Health") {
-                Text("Apple Health access is optional. Nell requests permission through iOS. The daily overview is local; sending compact summaries to Coach requires separate AI context permission.")
+                Text("Apple Health access is optional. Nell requests permission through iOS. The daily overview is local; sending compact summaries to Nell’s AI provider requires the Health summaries permission.")
                 Text("Permissions can be changed at any time in the Health app or iPhone Settings.")
             }
 

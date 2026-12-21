@@ -26,9 +26,7 @@ enum NellChatAvailability: Equatable, Sendable {
         case .usageUnavailable: return "AI is paused because usage couldn’t be verified."
         case .noNetwork: return "AI is offline. Waiting for a network connection."
         case .connected(let grant):
-            return grant.savedContext
-                ? "\(grant.provider.name) can receive messages and saved health context."
-                : "\(grant.provider.name) receives messages only."
+            return "\(grant.provider.name) · \(grant.sharingSummary)"
         }
     }
 }
@@ -40,14 +38,14 @@ struct NellChatService {
     let active: @MainActor () -> NellAIConsent?
     let budget: @MainActor () -> Int
     let usage: @MainActor () throws -> NellAIUsageLedger
-    let reply: @MainActor (NellAIConsent, [ChatTurn], [ChatToolDef], String) async throws -> ChatReply
+    let send: @MainActor (NellChatRequest) async throws -> ChatReply
 
     static var live: Self {
         Self(active: { NellAIConnection.active },
              budget: { NellAIConnection.budgetCents() },
              usage: { try NellAIUsageStore.shared.snapshot() },
-             reply: { grant, turns, tools, system in
-                 try await NellProviderAIClient(grant: grant).chat(turns, tools: tools, system: system)
+             send: { request in
+                 try await NellAITransport(grant: request.grant).send(request)
              })
     }
 
@@ -60,6 +58,18 @@ struct NellChatService {
         guard let ledger = try? usage(), ledger.entries.count < 50_000 else { return .usageUnavailable }
         guard ledger.used() < Int64(min(cents, 10_000)) * 10_000 else { return .budgetReached }
         return .connected(grant)
+    }
+}
+
+extension NellChatService {
+    /// Keep the turn-level client seam for callers that do not inspect wire bytes.
+    init(active: @escaping @MainActor () -> NellAIConsent?,
+         budget: @escaping @MainActor () -> Int,
+         usage: @escaping @MainActor () throws -> NellAIUsageLedger,
+         reply: @escaping @MainActor (NellAIConsent, [ChatTurn], [ChatToolDef], String) async throws -> ChatReply) {
+        self.init(active: active, budget: budget, usage: usage, send: { request in
+            try await reply(request.grant, request.turns, request.tools, request.system)
+        })
     }
 }
 

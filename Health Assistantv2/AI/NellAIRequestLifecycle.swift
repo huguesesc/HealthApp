@@ -7,6 +7,17 @@ import Foundation
 enum NellAIRequestLifecycle {
     nonisolated static let maxResponseBytes = 1_048_576
 
+    nonisolated static func estimate(body: Data, provider: NellAIProvider,
+                                     model: String, maxTokens: Int) throws -> Int64 {
+        guard body.count <= NellAIWire.maxRequestBytes else { throw AIClientError.requestTooLarge }
+        guard !NellAIWire.containsLikelySecret(body) else { throw AIClientError.likelySecretInContent }
+        guard let price = NellAIPrice.rate(provider: provider, model: model),
+              let reserve = price.microUSD(inputTokens: body.count + 1024, outputTokens: maxTokens) else {
+            throw AIClientError.requestTooLarge
+        }
+        return reserve
+    }
+
     static func perform(
         request: URLRequest, provider: NellAIProvider, model: String,
         operation: NellAIOperation, estimate: Int64,

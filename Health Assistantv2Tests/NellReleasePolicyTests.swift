@@ -56,6 +56,16 @@ struct NellReleasePolicyTests {
         } catch {
             Issue.record("Release transport failed for the wrong reason.")
         }
+        let chat = try NellChatRequest(grant: grant, turns: ChatExchange(userText: "Synthetic").turns,
+                                       tools: [], system: "Synthetic")
+        do {
+            _ = try await transport.send(chat)
+            Issue.record("Release dispatched a prepared chat.")
+        } catch AIClientError.developmentOnly {
+            // The prepared-body overload must pass the same distribution gate.
+        } catch {
+            Issue.record("Release prepared chat failed for the wrong reason.")
+        }
         #endif
     }
 }

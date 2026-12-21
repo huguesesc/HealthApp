@@ -5,14 +5,22 @@ enum NellCheckedWriteError: Error { case pendingChanges }
 /// Explicit capabilities, never infer authority from a model-supplied name.
 /// The transport and execution loop share the same allowlist.
 enum NellCoachToolPolicy {
-    private static let drafts: Set<String> = ["propose_meal", "propose_workout"]
-    private static let contextual: Set<String> = [
-        "get_recent_summaries", "get_health_profile", "get_workout_locations",
-        "get_exercise_candidates", "get_workout_plans", "propose_workout_plan"
-    ]
-
     static func allows(_ name: String, savedContext: Bool) -> Bool {
-        drafts.contains(name) || (savedContext && contextual.contains(name))
+        allows(name, groups: savedContext ? NellAIConsent.legacyGroups : [])
+    }
+
+    static func allows(_ name: String, groups: Set<NellAIContextGroup>) -> Bool {
+        switch name {
+        case "propose_meal", "propose_workout": return true
+        case "get_recent_summaries": return groups.contains(.summaries)
+        case "get_health_profile": return groups.contains(.profile)
+        case "get_workout_locations": return groups.contains(.environments)
+        case "get_workout_plans": return groups.contains(.programmes)
+        case "get_exercise_candidates", "propose_workout_plan":
+            // Candidate selection can use both saved profile defaults and local inventory.
+            return groups.contains(.profile) && groups.contains(.environments)
+        default: return false
+        }
     }
 
     static func validInput(name: String, data: Data) -> Bool {

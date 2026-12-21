@@ -39,6 +39,21 @@ struct NellAIRequestLifecycleTests {
         }
     }
 
+    @Test func estimateUsesExactEncodedByteBoundaryAndRejectsCredentialContent() throws {
+        let provider = NellAIProvider.anthropic
+        func estimate(_ data: Data) throws -> Int64 {
+            try NellAIRequestLifecycle.estimate(body: data, provider: provider,
+                                                model: provider.coachModel, maxTokens: 2048)
+        }
+        let body = Data(repeating: 65, count: 65_536)
+        let price = try #require(NellAIPrice.rate(provider: provider, model: provider.coachModel))
+        let estimateAtLimit = try estimate(body)
+        #expect(estimateAtLimit == price.microUSD(inputTokens: 65_536 + 1024, outputTokens: 2048))
+        #expect(throws: AIClientError.self) { try estimate(body + Data([65])) }
+        let marker = "gh" + "p_" + String(repeating: "X", count: 36)
+        #expect(throws: AIClientError.self) { try estimate(Data(marker.utf8)) }
+    }
+
     @Test func budgetDenialDoesNotDispatch() async {
         let h = Harness()
         h.budget = 0

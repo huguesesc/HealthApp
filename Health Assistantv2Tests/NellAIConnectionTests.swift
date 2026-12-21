@@ -128,6 +128,25 @@ struct NellAIConnectionTests {
         #expect(!NellAIWire.containsLikelySecret(Data("150 g of cooked rice".utf8)))
     }
 
+    @Test func runtimeSecretPatternsCoverReviewedCategoriesAndRespectBoundaries() {
+        func blocked(_ value: String) -> Bool { NellAIWire.containsLikelySecret(Data(value.utf8)) }
+        let suffix = String(repeating: "A", count: 48)
+        let legacy = "sk-" + suffix
+        var samples = ["sk-ant-" + "api03-" + suffix, "sk-" + "proj-" + suffix, legacy,
+                       "AI" + "za" + suffix, "github_" + "pat_" + suffix]
+        for kind in ["p", "o", "u", "s", "r"] { samples.append("gh" + kind + "_" + suffix) }
+        for kind in ["", "RSA ", "EC ", "OPENSSH ", "ENCRYPTED "] {
+            samples.append("-----BEGIN " + kind + "PRIVATE KEY-----")
+        }
+        samples.append("line\\n" + legacy)
+        let allBlocked = samples.allSatisfy(blocked)
+        #expect(allBlocked)
+        let benign = ["sk-123", "prefix_" + legacy, legacy + "B", "AIza short", "ghp_example",
+                      "github_pat_short", "-----BEGIN PUBLIC KEY-----", "sk-proj-training"]
+        let allAllowed = !benign.contains(where: blocked)
+        #expect(allAllowed)
+    }
+
     @Test func pricingAccountsForClaudeCacheAndKnownTokenCosts() throws {
         let p = try #require(NellAIPrice.rate(provider: .anthropic, model: "claude-sonnet-4-6"))
         let root: [String: Any] = ["usage": ["input_tokens": 100, "output_tokens": 50,

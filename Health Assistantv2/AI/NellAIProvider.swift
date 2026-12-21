@@ -60,12 +60,64 @@ enum NellAIProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum NellAIContextGroup: String, Codable, CaseIterable, Hashable, Sendable {
+    case summaries, profile, environments, programmes
+
+    var title: String {
+        switch self {
+        case .summaries: return "Health summaries"
+        case .profile: return "Profile and health considerations"
+        case .environments: return "Training locations and equipment"
+        case .programmes: return "Saved workout plans"
+        }
+    }
+
+    var disclosure: String {
+        switch self {
+        case .summaries:
+            return "Up to 60 days of nutrition, workouts, sleep, check-ins, Apple Health and screen time summaries. Daily summaries can also send meal descriptions, check-in notes and your logging streak."
+        case .profile:
+            return "Goals, preferences, training experience, availability, body metric trends and reported injuries or other health notes."
+        case .environments:
+            return "Active location names, space limits, available equipment, weights and notes."
+        case .programmes:
+            return "Up to 20 active plans with goals, steps, instructions and step notes. Location and equipment fields require training location access."
+        }
+    }
+}
+
 struct NellAIConsent: Codable, Equatable, Sendable {
     let provider: NellAIProvider
-    let revision: UUID
+    var revision: UUID
     let savedContext: Bool
     let version: Int
     var paidGeminiProject: Bool = false
+    var contextGroups: Set<NellAIContextGroup>? = nil
+
+    // Freeze the scope of legacy opt-ins. Future categories must be opt-in too.
+    static let legacyGroups: Set<NellAIContextGroup> = [.summaries, .profile, .environments, .programmes]
+
+    var hasValidScope: Bool {
+        switch version {
+        case 1: return contextGroups == nil
+        case 2:
+            guard let contextGroups else { return false }
+            return savedContext == !contextGroups.isEmpty
+        default: return false
+        }
+    }
+
+    var groups: Set<NellAIContextGroup> {
+        guard savedContext else { return [] }
+        if version == 1 && contextGroups == nil { return Self.legacyGroups }
+        return version == 2 ? contextGroups ?? [] : []
+    }
+
+    var sharingSummary: String {
+        let titles = NellAIContextGroup.allCases.filter { groups.contains($0) }.map(\.title)
+        return titles.isEmpty ? "Messages only. Saved data is off."
+            : "Messages plus " + titles.joined(separator: ", ").lowercased() + "."
+    }
 }
 
 /// Only non-secret consent/preferences are stored here. Existing API keys do
@@ -78,7 +130,7 @@ enum NellAIConnection {
     static func consent(defaults: UserDefaults = .standard) -> NellAIConsent? {
         guard let data = defaults.data(forKey: consentKey),
               let grant = try? JSONDecoder().decode(NellAIConsent.self, from: data),
-              grant.version == 1,
+              grant.hasValidScope,
               grant.provider != .gemini || grant.paidGeminiProject else { return nil }
         return grant
     }
@@ -86,10 +138,17 @@ enum NellAIConnection {
     @MainActor
     static func authorize(_ provider: NellAIProvider, savedContext: Bool, paidGeminiProject: Bool = false,
                           defaults: UserDefaults = .standard) throws {
+        try authorize(provider, groups: savedContext ? NellAIConsent.legacyGroups : [],
+                      paidGeminiProject: paidGeminiProject, defaults: defaults)
+    }
+
+    @MainActor
+    static func authorize(_ provider: NellAIProvider, groups: Set<NellAIContextGroup>,
+                          paidGeminiProject: Bool = false, defaults: UserDefaults = .standard) throws {
         guard NellAIProvider.directDeveloperAccess else { throw AIClientError.developmentOnly }
         guard provider != .gemini || paidGeminiProject else { throw AIClientError.contextNotAuthorized }
-        let grant = NellAIConsent(provider: provider, revision: UUID(), savedContext: savedContext, version: 1,
-                                  paidGeminiProject: paidGeminiProject)
+        let grant = NellAIConsent(provider: provider, revision: UUID(), savedContext: !groups.isEmpty, version: 2,
+                                  paidGeminiProject: paidGeminiProject, contextGroups: groups)
         defaults.set(try JSONEncoder().encode(grant), forKey: consentKey)
         if defaults === UserDefaults.standard { NellAIRequestCoordinator.shared.cancelOutstanding() }
     }
@@ -104,10 +163,8 @@ enum NellAIConnection {
     /// and old outbound context after a sensitive profile permission change.
     @MainActor
     static func invalidateContext() {
-        guard let old = consent() else { return }
-        let updated = NellAIConsent(provider: old.provider, revision: UUID(),
-            savedContext: old.savedContext, version: old.version,
-            paidGeminiProject: old.paidGeminiProject)
+        guard var updated = consent() else { return }
+        updated.revision = UUID()
         if let data = try? JSONEncoder().encode(updated) {
             UserDefaults.standard.set(data, forKey: consentKey)
             NellAIRequestCoordinator.shared.cancelOutstanding()

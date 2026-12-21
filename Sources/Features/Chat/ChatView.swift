@@ -80,6 +80,13 @@ struct ChatView: View {
                     }
                     ForEach(engine.items) { item in
                         itemView(item, engine: engine)
+                        if engine.contextBreaks.contains(item.id) {
+                            Label("Connection or sharing changed. Messages above this line won’t be included in new requests.",
+                                  systemImage: "lock.shield")
+                                .font(Theme.FontToken.caption)
+                                .foregroundStyle(NellPalette.textSecondary)
+                                .accessibilityIdentifier("coach.context.boundary")
+                        }
                     }
                     if engine.isThinking {
                         NellThinkingIndicator(label: "Thinking…")
@@ -223,15 +230,15 @@ private struct ChatEmptyState: View {
     let onSelectSuggestion: (String) -> Void
 
     private var suggestions: [String] {
-        let logging = [
+        var suggestions = [
             "I had two eggs and toast",
             "Did push day — bench 3×8 at 60 kg",
         ]
-        guard grant.savedContext else { return logging }
-        return logging + [
-            "Build me a 35-minute workout for Home",
-            "How has my week been?",
-        ]
+        if NellCoachToolPolicy.allows("propose_workout_plan", groups: grant.groups) {
+            suggestions.append("Build me a 35-minute workout for Home")
+        }
+        if grant.groups.contains(.summaries) { suggestions.append("How has my week been?") }
+        return suggestions
     }
 
     var body: some View {
@@ -241,7 +248,7 @@ private struct ChatEmptyState: View {
                 .foregroundStyle(NellPalette.primary)
             Text("Tell me what you need")
                 .font(.title3.weight(.semibold))
-            Text("Try one of these:")
+            Text("Tap a suggestion to send it to \(grant.provider.name). Chat can include up to four earlier exchanges and their tool results. Older messages stay visible here.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 6) {

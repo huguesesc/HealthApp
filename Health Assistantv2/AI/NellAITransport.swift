@@ -3,6 +3,8 @@ import Foundation
 /// Provider-specific wire formats. All request bodies and response shapes are
 /// independently testable with synthetic fixtures and no API keys.
 enum NellAIWire {
+    static let maxRequestBytes = 65_536
+
     static func object(_ json: String) throws -> [String: Any] {
         guard let value = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
             throw AIClientError.decodingFailed("Invalid tool object")
@@ -110,12 +112,25 @@ enum NellAIWire {
         return request
     }
 
-    /// Reject likely API credentials accidentally pasted into Coach or a log.
-    /// This is deliberately limited to recognizable patterns, not a DLP promise.
+    /// High-confidence categories from scripts/nell_ai_secret_check.py.
+    /// Scan the complete encoded body (including saved data). Other formats,
+    /// obfuscation and split credentials may escape detection. Never log matches.
+    private static let secretPatterns = [
+        #"sk-ant-api[0-9]+-[A-Za-z0-9_-]{30,}"#,
+        #"sk-proj-[A-Za-z0-9_-]{30,}"#,
+        #"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9]{48}(?![A-Za-z0-9_-])"#,
+        #"AIza[A-Za-z0-9_-]{35}"#,
+        #"gh[pousr]_[A-Za-z0-9]{36,}"#,
+        #"github_pat_[A-Za-z0-9_]{40,}"#,
+        #"-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"#
+    ].joined(separator: "|")
+
     static func containsLikelySecret(_ body: Data) -> Bool {
         guard let text = String(data: body, encoding: .utf8) else { return true }
-        return text.range(of: #"(sk-ant-api[0-9]+-[A-Za-z0-9_-]{30,}|sk-proj-[A-Za-z0-9_-]{30,}|AIza[A-Za-z0-9_-]{35})"#,
-                          options: .regularExpression) != nil
+        // JSON escapes can put an ASCII letter immediately before a legacy
+        // key that was pasted on a new line, hiding its leading boundary.
+        let searchable = text.replacingOccurrences(of: #"\\[nrtbf]"#, with: " ", options: .regularExpression)
+        return searchable.range(of: secretPatterns, options: .regularExpression) != nil
     }
 
     static func reply(_ root: [String: Any], provider: NellAIProvider) throws -> ChatReply {
@@ -206,6 +221,23 @@ struct NellAITransport {
     @MainActor
     func send(model: String, maxTokens: Int, operation: NellAIOperation, system: String,
               turns: [ChatTurn], tools: [ChatToolDef] = []) async throws -> ChatReply {
+        try await send(model: model, maxTokens: maxTokens, operation: operation) {
+            try NellAIWire.body(provider: grant.provider, model: model, maxTokens: maxTokens,
+                                turns: turns, tools: tools, system: system)
+        }
+    }
+
+    @MainActor
+    func send(_ chat: NellChatRequest) async throws -> ChatReply {
+        try await send(model: grant.provider.coachModel, maxTokens: NellChatRequest.maxTokens, operation: .coach) {
+            guard chat.grant == grant else { throw AIClientError.connectionChanged }
+            return chat.body
+        }
+    }
+
+    @MainActor
+    private func send(model: String, maxTokens: Int, operation: NellAIOperation,
+                      encode: () throws -> Data) async throws -> ChatReply {
         guard NellAIProvider.directDeveloperAccess else { throw AIClientError.developmentOnly }
         #if DEBUG
         // Screenshot tests are synthetic and must never reach live services.
@@ -215,16 +247,13 @@ struct NellAITransport {
         guard !NellAIRequestCoordinator.shared.isBackgrounded else { throw AIClientError.connectionChanged }
         guard NellAIConnection.consent() == grant else { throw AIClientError.connectionChanged }
         guard let key = APIKeyStore.read(provider: grant.provider) else { throw AIClientError.missingAPIKey }
-        if operation == .summary && !grant.savedContext { throw AIClientError.contextNotAuthorized }
-
-        let body = try NellAIWire.body(provider: grant.provider, model: model, maxTokens: maxTokens,
-                                      turns: turns, tools: tools, system: system)
-        guard !NellAIWire.containsLikelySecret(body) else { throw AIClientError.likelySecretInContent }
-        guard body.count <= 65_536,
-              let price = NellAIPrice.rate(provider: grant.provider, model: model),
-              let reserve = price.microUSD(inputTokens: body.count + 1024, outputTokens: maxTokens) else {
-            throw AIClientError.requestTooLarge
+        if operation == .summary && !grant.groups.contains(.summaries) {
+            throw AIClientError.contextNotAuthorized
         }
+
+        let body = try encode()
+        let reserve = try NellAIRequestLifecycle.estimate(body: body, provider: grant.provider,
+                                                         model: model, maxTokens: maxTokens)
         let request = try NellAIWire.request(provider: grant.provider, credential: key, body: body)
         // A reservation is an estimate, not the provider's actual bill. Use
         // the same tested lifecycle for every provider and every tool round.

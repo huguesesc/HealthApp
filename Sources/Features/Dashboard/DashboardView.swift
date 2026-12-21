@@ -361,7 +361,7 @@ struct DashboardView: View {
             errorMessage = "Connect an AI provider in Settings first."
             return
         }
-        guard NellAIConnection.active?.savedContext == true else {
+        guard let grant = NellAIConnection.active, grant.groups.contains(.summaries) else {
             errorMessage = AIErrorMessage.describe(AIClientError.contextNotAuthorized, operation: "summary")
             return
         }
@@ -372,7 +372,7 @@ struct DashboardView: View {
             do {
                 guard generation == NellLocalDataGeneration.current else { return }
                 let context = repo.todayContext()
-                let result = try await AIClientFactory.makeDefault().summarizeDay(context)
+                let result = try await NellProviderAIClient(grant: grant).summarizeDay(context)
                 guard generation == NellLocalDataGeneration.current else { return }
                 repo.saveTodaySummary(result, for: context)
             } catch {

@@ -79,9 +79,15 @@ struct SettingsView: View {
                 Label {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("AI connection")
-                        Text(NellAIConnection.active?.provider.name ?? "Offline")
-                            .font(Theme.FontToken.caption)
-                            .foregroundStyle(NellPalette.textSecondary)
+                        if let grant = NellAIConnection.active {
+                            Text("Developer access · \(grant.provider.name)")
+                                .font(Theme.FontToken.caption)
+                            NellAISharingStatus(grant: grant)
+                        } else {
+                            Text("Offline")
+                                .font(Theme.FontToken.caption)
+                                .foregroundStyle(NellPalette.textSecondary)
+                        }
                     }
                 } icon: { Image(systemName: "key.horizontal") }
             }
@@ -101,7 +107,7 @@ struct SettingsView: View {
         } header: {
             Text("Coach connection")
         } footer: {
-            Text("AI is optional. No Nell subscription or payments. Manual health and workout logging remain available offline.")
+            Text("AI is optional. Providers may bill for requests. Manual logging works offline. Review which saved records can be sent in AI connection.")
         }
     }
 

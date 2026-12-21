@@ -1,11 +1,13 @@
+import SwiftData
 import SwiftUI
 
 struct NellAIConnectionView: View {
+    @Environment(\.modelContext) private var modelContext
     @AppStorage(NellAIConnection.consentKey) private var grantData = Data()
     @State private var selected = NellAIConnection.consent()?.provider ?? .anthropic
     @State private var draftKey = ""
     @State private var allowMessages = false
-    @State private var allowSavedContext = false
+    @State private var groups: Set<NellAIContextGroup> = []
     @State private var paidGemini = false
     @State private var hasKey = false
     @State private var hasLegacyKey = false
@@ -33,7 +35,9 @@ struct NellAIConnectionView: View {
                          : "Usage is billed by the connected provider. There is no Nell subscription.")
                         .font(Theme.FontToken.secondaryBody)
                         .foregroundStyle(NellPalette.textSecondary)
-                    if active != nil {
+                    if let active {
+                        NellAISharingStatus(grant: active)
+                            .id(busy)
                         Button("Disconnect", action: disconnect)
                             .buttonStyle(.nellSecondary)
                             .accessibilityIdentifier("ai.disconnect")
@@ -175,16 +179,11 @@ struct NellAIConnectionView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     Toggle("Allow messages and submitted descriptions", isOn: $allowMessages)
                         .accessibilityIdentifier("ai.consent.messages")
-                    Text("Your chat messages, meal descriptions and workout text will be sent to \(selected.name) when you explicitly request AI. They may contain health or personal data. The provider may retain information under its own policy.")
+                    Text("When you request AI, \(selected.name) receives your message or submitted meal or workout text. Chat can include up to four previous exchanges, including replies, tool calls and results. The provider may retain what you send.")
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
                     Divider()
-                    Toggle("Allow saved health and training context", isOn: $allowSavedContext)
-                        .disabled(!allowMessages)
-                        .accessibilityIdentifier("ai.consent.context")
-                    Text("Optional: saved summaries, meals, workout plans, equipment, injury and profile notes, body metrics, sleep and compact Apple Health summaries. Cycle entries and exact birthday are excluded from automatic context. Sex and age need separate profile permission.")
-                        .font(Theme.FontToken.caption)
-                        .foregroundStyle(NellPalette.textSecondary)
+                    savedPermissions
                     if selected == .gemini {
                         Divider()
                         Toggle("I use a paid Gemini API project for adult developer testing", isOn: $paidGemini)
@@ -199,8 +198,8 @@ struct NellAIConnectionView: View {
                             if !allowMessages {
                                 disconnect()
                             } else {
-                                try NellAIConnection.authorize(selected, savedContext: allowSavedContext, paidGeminiProject: paidGemini)
-                                message = "Connection enabled. New chats use only this provider and the saved permissions."
+                                try NellAIConnection.authorize(selected, groups: groups, paidGeminiProject: paidGemini)
+                                message = "Permissions saved. Your next request starts a fresh chat with \(selected.name)."
                             }
                         }
                     }
@@ -220,9 +219,42 @@ struct NellAIConnectionView: View {
                     }
                 }
             }
-            Text("Changing provider or permissions starts a fresh outbound conversation. Disconnecting stops future requests; a dispatched request may still be billed and retained by its provider.")
+            Text("Applying permissions starts a fresh chat with the provider. Earlier messages stay visible on this device. Disconnecting stops future requests. The provider may still bill or retain earlier requests.")
                 .font(Theme.FontToken.caption)
                 .foregroundStyle(NellPalette.textSecondary)
+        }
+    }
+
+    private var savedPermissions: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Optional saved data for \(selected.name)")
+                .font(Theme.FontToken.cardTitle)
+            Text("During a request, Nell can send the selected records without asking again. One chat message can trigger several billed calls. Saving a draft always requires your confirmation.")
+                .font(Theme.FontToken.caption)
+            ForEach(NellAIContextGroup.allCases, id: \.self) { group in
+                Toggle(group.title, isOn: Binding(
+                    get: { groups.contains(group) },
+                    set: { enabled in
+                        if enabled { groups.insert(group) } else { groups.remove(group) }
+                    }
+                ))
+                .disabled(!allowMessages)
+                .accessibilityIdentifier("ai.consent.context." + group.rawValue)
+                Text(group.disclosure)
+                    .font(Theme.FontToken.caption)
+                    .foregroundStyle(NellPalette.textSecondary)
+            }
+            Text("Drafting a new plan needs both profile and training location access. Sex and approximate age need separate permission in Personal health.")
+                .font(Theme.FontToken.caption)
+            if groups.contains(.profile) {
+                let demographics = HealthDataRepository(context: modelContext).existingProfile()?.sharePersonalHealthContext == true
+                Text(demographics
+                     ? "Personal health sharing is on. This provider can also receive saved sex and approximate age."
+                     : "Sharing sex and approximate age is off.")
+                    .font(Theme.FontToken.caption)
+            }
+            Text("Automatic snapshots exclude cycle records and exact birthday. Anything you type in messages or shared notes may be sent.")
+                .font(Theme.FontToken.caption)
         }
     }
 
@@ -232,7 +264,7 @@ struct NellAIConnectionView: View {
         draftKey = ""
         let grant = NellAIConnection.consent()
         allowMessages = grant?.provider == selected
-        allowSavedContext = grant?.provider == selected && grant?.savedContext == true
+        groups = grant?.provider == selected ? (grant?.groups ?? []) : []
         paidGemini = grant?.provider == selected && grant?.paidGeminiProject == true
         message = nil
         failure = false
@@ -273,6 +305,44 @@ struct NellAIConnectionView: View {
     }
 }
 
+/// Uses the same local gates as chat. A network path never probes a provider.
+struct NellAISharingStatus: View {
+    let grant: NellAIConsent
+    @AppStorage(NellAIConnection.monthlyBudgetKey) private var budget = NellAIConnection.defaultBudgetCents
+    @State private var status: NellChatAvailability = .noNetwork
+    #if DEBUG
+    @State private var observer: NellChatPathObserver?
+    @State private var reachable = false
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(grant.sharingSummary)
+            if status.grant == nil { Text(status.message) }
+        }
+        .font(Theme.FontToken.caption)
+        .foregroundStyle(NellPalette.textSecondary)
+        #if DEBUG
+        .onAppear {
+            refresh()
+            observer = NellChatPathObserver { available in
+                reachable = available
+                refresh()
+            }
+        }
+        .onDisappear { observer = nil }
+        .onChange(of: grant) { refresh() }
+        .onChange(of: budget) { refresh() }
+        #endif
+    }
+
+    #if DEBUG
+    private func refresh() {
+        status = NellChatService.live.availability(networkAvailable: reachable)
+    }
+    #endif
+}
+
 struct NellAISetupGuideView: View {
     var body: some View {
         NellScreen {
@@ -306,7 +376,7 @@ struct NellAISetupGuideView: View {
             NellCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text("1. Select the matching provider in AI connection.")
-                    Text("2. Save your dedicated test key. Review and apply sharing permissions.")
+                    Text("2. Save your dedicated test key. Allow messages, choose any optional saved data groups and apply permissions.")
                     Text("3. Set a local monthly budget and verify the configured models.")
                     Text("4. Monitor your provider's actual bill. Nell's usage estimates are local and may differ.")
                     Text("5. Disconnect any time. Revoke the key at the provider when finished.")

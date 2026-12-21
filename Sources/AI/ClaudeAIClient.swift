@@ -5,7 +5,6 @@ import Foundation
 struct NellProviderAIClient: AIClient {
     let transport: NellAITransport
     var model: String { transport.grant.provider.extractionModel }
-    var chatModel: String { transport.grant.provider.coachModel }
 
     init(grant: NellAIConsent) { transport = NellAITransport(grant: grant) }
 
@@ -53,7 +52,7 @@ struct NellProviderAIClient: AIClient {
     }
 
     func ask(_ question: String, recent: [RollupSnapshot]) async throws -> String {
-        guard transport.grant.savedContext else { throw AIClientError.contextNotAuthorized }
+        guard transport.grant.groups.contains(.summaries) else { throw AIClientError.contextNotAuthorized }
         let system = """
         You are a supportive personal wellness assistant with access to the user's \
         recent daily summaries. You are NOT a doctor and do not diagnose. Connect \
@@ -71,11 +70,9 @@ struct NellProviderAIClient: AIClient {
     }
 
     func chat(_ turns: [ChatTurn], tools: [ChatToolDef], system: String) async throws -> ChatReply {
-        let allowedTools = tools.filter {
-            NellCoachToolPolicy.allows($0.name, savedContext: transport.grant.savedContext)
-        }
-        return try await transport.send(model: chatModel, maxTokens: 2048, operation: .coach,
-            system: system, turns: turns, tools: allowedTools)
+        guard NellAIProvider.directDeveloperAccess else { throw AIClientError.developmentOnly }
+        let request = try NellChatRequest(grant: transport.grant, turns: turns, tools: tools, system: system)
+        return try await transport.send(request)
     }
 
     private func sendForText(system: String, userText: String, operation: NellAIOperation) async throws -> String {

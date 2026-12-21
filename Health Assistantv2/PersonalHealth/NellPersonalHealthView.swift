@@ -94,7 +94,7 @@ struct NellPersonalHealthFields: View {
                     Toggle("Share sex and approximate age with Coach", isOn: $draft.shareWithCoach)
                         .tint(NellPalette.primary)
                         .accessibilityIdentifier("profile.demographics.share")
-                    Text("If enabled, your connected AI service may receive these details when Nell reads your profile. Cycle records are not included. Previously shared conversation data may remain after you turn this off.")
+                    Text("These details also require profile access in AI connection. Automatic snapshots exclude your exact birthday and cycle records. Your provider may keep information sent before you turn sharing off.")
                         .font(Theme.FontToken.caption)
                         .foregroundStyle(NellPalette.textSecondary)
                 }
