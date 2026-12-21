@@ -67,7 +67,7 @@ struct NellOnboardingProfileSynchronizer {
     func migrateIfNeeded() throws {
         let version = defaults.integer(forKey: Key.migration)
         guard defaults.bool(forKey: Key.completed), version < Self.migrationVersion else { return }
-        try transaction {
+        try transaction { rollback in
             let current = try records(in: context, mode: .initial)
             guard version == 0, current.profile == nil else { return }
 
@@ -82,7 +82,7 @@ struct NellOnboardingProfileSynchronizer {
                 draft.movementNotes = defaults.string(forKey: Key.movement) ?? ""
             }
             let changes = current.session.changes(to: draft)
-            if !changes.isEmpty { stage(changes, profile: nil, movement: nil) }
+            if !changes.isEmpty { stage(changes, profile: nil, movement: nil, rollback: rollback) }
         }
         finishMigration()
     }
@@ -95,14 +95,14 @@ struct NellOnboardingProfileSynchronizer {
             throw NellPersonalHealthError.invalidBirthYear
         }
 
-        try transaction {
+        try transaction { rollback in
             let current = try records(in: context, mode: session.mode)
             // Registered models can lag a commit made in another context.
             guard current.session == session,
                   try records(in: ModelContext(context.container), mode: session.mode).session == session else {
                 throw NellOnboardingError.staleDraft
             }
-            stage(changes, profile: current.profile, movement: current.movement)
+            stage(changes, profile: current.profile, movement: current.movement, rollback: rollback)
         }
 
         if defaults === UserDefaults.standard, changes.affectsSharedDemographics {
@@ -118,12 +118,13 @@ struct NellOnboardingProfileSynchronizer {
     }
 
     private func stage(_ changes: NellOnboardingChanges, profile existing: HealthProfile?,
-                       movement: HealthConsideration?) {
+                       movement: HealthConsideration?, rollback: CheckedWriteRollback) {
         let draft = changes.draft
         let needsProfile = existing == nil && (changes.session.mode == .initial || changes.movementChanged)
         if changes.profileChanged || needsProfile {
             let profile = existing ?? HealthProfile()
-            if existing == nil { context.insert(profile) }
+            if let existing { rollback.captureProfile(existing) }
+            else { context.insert(profile) }
             if changes.goalsChanged {
                 profile.primaryGoalRaw = draft.primaryGoal.rawValue
                 profile.goalDetail = draft.goalDetail
@@ -139,6 +140,7 @@ struct NellOnboardingProfileSynchronizer {
 
         guard changes.movementChanged else { return }
         if let movement {
+            rollback.captureConsideration(movement)
             if draft.movementNotes.isEmpty {
                 movement.statusRaw = HealthConsiderationStatus.archived.rawValue
             } else {
@@ -153,21 +155,9 @@ struct NellOnboardingProfileSynchronizer {
         }
     }
 
-    /// No suspension or intermediate repository saves. Never roll back edits
-    /// that were already pending when the person pressed Save.
-    private func transaction(_ stage: () throws -> Void) throws {
+    private func transaction(_ stage: (CheckedWriteRollback) throws -> Void) throws {
         guard !context.hasChanges else { throw NellOnboardingError.pendingChanges }
-        let autosave = context.autosaveEnabled
-        context.autosaveEnabled = false
-        defer { context.autosaveEnabled = autosave }
-        do {
-            try stage()
-            try beforeSave?(context)
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
-        }
+        try HealthDataRepository(context: context, beforeCheckedSave: beforeSave).checkedWrite(stage)
     }
 
     private func finishMigration() {

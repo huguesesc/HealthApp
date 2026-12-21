@@ -132,6 +132,9 @@ struct NellExplicitSaveTests {
         #expect(!context.hasChanges && home.isActive && home.equipment.count == 2 && load.isAvailable)
         #expect(throws: Failure.self) { try failing(context).saveLocation(edit) }
         #expect(!context.hasChanges && NellLocationDraft(home) == edit.original)
+        #expect(mat.location === home && load.location === home)
+        #expect(home.equipment.contains { $0 === mat } && home.equipment.contains { $0 === load })
+        #expect(load.isAvailable && load.minWeightKilograms == 2.125)
         let reader = ModelContext(context.container)
         let unchanged = try #require(try reader.fetch(FetchDescriptor<WorkoutLocation>()).first)
         #expect(NellLocationDraft(unchanged) == edit.original)
@@ -210,6 +213,8 @@ struct NellExplicitSaveTests {
         #expect(plan.orderedSteps.map(\.id) == originalIDs && !context.hasChanges)
         #expect(throws: Failure.self) { try failing(context).savePlan(edit) }
         #expect(!context.hasChanges && NellPlanDraft(plan) == edit.original)
+        #expect(rest.plan === plan && plan.steps.contains { $0 === rest })
+        #expect(custom.order == 0 && last.order == 2 && custom.title == "Free movement")
         #expect(edit.draft.steps.map(\.id) == [last.id, custom.id])
         let reader = ModelContext(context.container)
         let unchanged = try #require(try reader.fetch(FetchDescriptor<WorkoutPlan>()).first)

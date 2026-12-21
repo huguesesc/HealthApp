@@ -56,6 +56,42 @@ struct WorkoutLocationSnapshot: Codable, Equatable {
     var equipment: [EquipmentSnapshot]
 }
 
+extension CheckedWriteRollback {
+    // Shared by the profile editors and onboarding. Preserve nil choices and
+    // unknown raw values that aren't represented in their value drafts.
+    func captureProfile(_ profile: HealthProfile) {
+        capture(profile, \.updatedAt)
+        capture(profile, \.unitSystemRaw, \.primaryGoalRaw, \.experienceLevelRaw)
+        capture(profile, \.goalDetail, \.preferredActivitiesText, \.generalPreferences, \.notes)
+        capture(profile, \.weeklyTrainingDays, \.preferredSessionMinutes, \.birthYear)
+        capture(profile, \.sexForHealthRaw, \.birthDateKey)
+        capture(profile, \.sharePersonalHealthContext, \.cycleTrackingEnabled)
+    }
+
+    func captureConsideration(_ entry: HealthConsideration) {
+        capture(entry, \.updatedAt)
+        capture(entry, \.title, \.bodyAreaRaw, \.sideRaw, \.categoryRaw, \.userDescription, \.statusRaw, \.sourceRaw)
+        capture(entry, \.approximateWhen, \.userGuidance)
+        capture(entry, \.confirmedByUser)
+    }
+
+    fileprivate func captureLocation(_ location: WorkoutLocation) {
+        capture(location, \.name, \.categoryRaw)
+        capture(location, \.notes, \.spaceLimitations)
+        capture(location, \.isActive)
+        capture(location, \.updatedAt)
+        captureChildren(location, \.equipment, inverse: \EquipmentItem.location)
+        for item in location.equipment {
+            capture(item, \.name, \.categoryRaw)
+            capture(item, \.quantity)
+            capture(item, \.minWeightKilograms, \.maxWeightKilograms)
+            capture(item, \.resistanceDescription, \.notes)
+            capture(item, \.isAvailable)
+            capture(item, \.updatedAt)
+        }
+    }
+}
+
 // MARK: - Adaptive coach repository
 
 extension HealthDataRepository {
@@ -66,7 +102,7 @@ extension HealthDataRepository {
     @discardableResult
     func currentProfile() throws -> HealthProfile {
         if let existing = try existingProfileChecked() { return existing }
-        return try checkedWrite {
+        return try checkedWrite { _ in
             let profile = HealthProfile()
             context.insert(profile)
             return profile
@@ -90,12 +126,13 @@ extension HealthDataRepository {
         guard edit.isDirty else { return }
         let draft = edit.draft
         try draft.validate()
-        try checkedWrite {
+        try checkedWrite { rollback in
             let existing = try editorRecord(edit, fetch: {
                 try HealthDataRepository(context: $0).existingProfileChecked()
             }, snapshot: { NellProfileDraft($0) })
             let profile = existing ?? HealthProfile()
-            if existing == nil { context.insert(profile) }
+            if let existing { rollback.captureProfile(existing) }
+            else { context.insert(profile) }
             let original = edit.original
             if draft.unitSystemRaw != original.unitSystemRaw { profile.unitSystemRaw = draft.unitSystemRaw }
             if draft.primaryGoalRaw != original.primaryGoalRaw { profile.primaryGoalRaw = draft.primaryGoalRaw }
@@ -125,7 +162,8 @@ extension HealthDataRepository {
     // MARK: User-reported considerations
 
     func addConsideration(_ consideration: HealthConsideration) throws {
-        try checkedWrite {
+        try checkedWrite { rollback in
+            if consideration.modelContext != nil { rollback.captureConsideration(consideration) }
             consideration.updatedAt = .now
             consideration.confirmedByUser = true
             consideration.sourceRaw = HealthConsiderationSource.userEntered.rawValue
@@ -135,10 +173,11 @@ extension HealthDataRepository {
     }
 
     func updateConsideration(_ consideration: HealthConsideration, edit: () -> Void) throws {
-        try checkedWrite {
+        try checkedWrite { rollback in
             guard consideration.modelContext === context else {
                 throw NellDraftError("This consideration is no longer available. Review your saved records.")
             }
+            rollback.captureConsideration(consideration)
             edit()
             consideration.updatedAt = .now
         }
@@ -167,7 +206,7 @@ extension HealthDataRepository {
     // MARK: Body metrics
 
     func addBodyMetricChecked(_ entry: BodyMetricEntry) throws {
-        try checkedWrite {
+        try checkedWrite { _ in
             try NellMeasurementDraft.validate(entry)
             context.insert(entry)
             context.insert(ActivityEvent(type: .privateEntryLogged))
@@ -197,13 +236,14 @@ extension HealthDataRepository {
         let changes = try draft.equipment
             .filter { !edit.original.equipment.contains($0) }
             .map { ($0, try $0.weights()) }
-        try checkedWrite {
+        try checkedWrite { rollback in
             let existing = try editorRecord(edit, fetch: { context -> WorkoutLocation? in
                 guard let id = edit.original.id else { return nil }
                 return try context.fetch(FetchDescriptor<WorkoutLocation>()).first { $0.id == id }
             }, snapshot: { NellLocationDraft($0) })
             let location = existing ?? WorkoutLocation(name: draft.name.trimmed)
-            if existing == nil { context.insert(location) }
+            if let existing { rollback.captureLocation(existing) }
+            else { context.insert(location) }
             if draft.name != edit.original.name { location.name = draft.name.trimmed }
             location.categoryRaw = draft.categoryRaw
             location.notes = draft.notes.editorText(replacing: location.notes)

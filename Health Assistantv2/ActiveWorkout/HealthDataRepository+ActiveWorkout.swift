@@ -13,6 +13,30 @@ enum WorkoutWriteError: Error {
     case invalidStep
 }
 
+private extension CheckedWriteRollback {
+    // Navigation, timer recovery and resolution can change steps other than
+    // the selected one. Keep the raw set history even if it cannot be decoded.
+    func captureExecution(_ session: ActiveWorkoutSession) {
+        capture(session, \.updatedAt)
+        capture(session, \.completedAt, \.activeSegmentStartedAt, \.restStartedAt, \.restEndsAt)
+        capture(session, \.statusRaw)
+        capture(session, \.actualEffort, \.restDurationSeconds)
+        capture(session, \.notes)
+        capture(session, \.currentStepIndex, \.accumulatedActiveSeconds)
+        capture(session, \.workoutLogCreated)
+        for step in session.steps {
+            capture(step, \.updatedAt)
+            capture(step, \.startedAt, \.completedAt, \.skippedAt, \.timerStartedAt)
+            capture(step, \.statusRaw)
+            capture(step, \.completedSets, \.timerAccumulatedSeconds)
+            capture(step, \.completedSetRecordsJSON, \.actualNotes)
+            capture(step, \.actualReps, \.actualDurationSeconds)
+            capture(step, \.actualDistanceMeters, \.actualWeightKilograms)
+            capture(step, \.timerIsRunning)
+        }
+    }
+}
+
 @MainActor
 extension HealthDataRepository {
     // MARK: - Session lifecycle
@@ -32,8 +56,8 @@ extension HealthDataRepository {
         let planSteps = plan.orderedSteps
         guard !planSteps.isEmpty else { return nil }
 
-        return try checkedWrite {
-            try pauseOtherExecutions(except: nil, at: now)
+        return try checkedWrite { rollback in
+            try pauseOtherExecutions(except: nil, at: now, rollback: rollback)
             return stageExecution(from: plan, planSteps: planSteps, at: now)
         }
     }
@@ -118,8 +142,7 @@ extension HealthDataRepository {
 
     func resumeActiveWorkout(_ session: ActiveWorkoutSession, at date: Date = .now) throws {
         guard session.status == .paused else { return }
-        try change(session, at: date) {
-            try pauseOtherExecutions(except: session, at: date)
+        try change(session, at: date, pausingOthers: true) {
             stopTimers(session, at: date)
             if let remaining = session.remainingRestSeconds(at: date) {
                 session.restStartedAt = date
@@ -178,14 +201,15 @@ extension HealthDataRepository {
         guard actualEffort.map({ (1...10).contains($0) }) ?? true else {
             throw NellDraftError("Choose an effort from 1 to 10 or leave it unrecorded.")
         }
-        return try checkedWrite {
+        return try checkedWrite { rollback in
+            rollback.captureExecution(session)
             end(session, as: .completed, at: date)
             session.actualEffort = actualEffort
             let trimmed = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             session.notes = trimmed?.isEmpty == false ? trimmed : nil
 
             let workout = makeWorkoutLog(from: session, at: date)
-            try stageWorkoutRollup(for: workout)
+            try stageWorkoutRollup(for: workout, rollback: rollback)
             context.insert(workout)
             context.insert(ActivityEvent(timestamp: date, type: .workoutCompleted, detail: workout.type))
             session.workoutLogCreated = true
@@ -204,22 +228,25 @@ extension HealthDataRepository {
 
     /// Update just the workout fields for the completion day. Preserve unrelated
     /// data, including Health imports, and invalidate any outdated daily narrative.
-    func stageWorkoutRollup(for workout: WorkoutSession) throws {
+    func stageWorkoutRollup(for workout: WorkoutSession, rollback: CheckedWriteRollback) throws {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: workout.date)
         let latest = try context.fetch(FetchDescriptor<WorkoutSession>(
             sortBy: [SortDescriptor(\WorkoutSession.date, order: .reverse)]
         )).first { $0.date > workout.date && calendar.isDate($0.date, inSameDayAs: day) }
-        let rollup = try stageRollup(on: day)
+        let rollup = try stageRollup(on: day, rollback: rollback)
         rollup.workoutCompleted = true
         rollup.workoutType = latest?.type ?? workout.type
     }
 
     // MARK: - Navigation and step state
 
-    private func change(_ session: ActiveWorkoutSession, at date: Date, _ stage: () throws -> Void) throws {
+    private func change(_ session: ActiveWorkoutSession, at date: Date, pausingOthers: Bool = false,
+                        _ stage: () throws -> Void) throws {
         try requireCurrentExecution(session)
-        try checkedWrite {
+        try checkedWrite { rollback in
+            rollback.captureExecution(session)
+            if pausingOthers { try pauseOtherExecutions(except: session, at: date, rollback: rollback) }
             try stage()
             session.updatedAt = date
         }
@@ -358,8 +385,7 @@ extension HealthDataRepository {
 
     func startActiveStepTimer(_ step: ActiveWorkoutStep, at date: Date = .now) throws {
         guard let session = editableSession(for: step), !step.timerIsRunning else { return }
-        try change(session, at: date) {
-            try pauseOtherExecutions(except: session, at: date)
+        try change(session, at: date, pausingOthers: true) {
             stopTimers(session, at: date)
             clearRest(session)
             step.statusRaw = ActiveWorkoutStepStatus.active.rawValue
@@ -405,14 +431,17 @@ extension HealthDataRepository {
         }
     }
 
-    private func pauseOtherExecutions(except selected: ActiveWorkoutSession?, at date: Date) throws {
+    private func pauseOtherExecutions(except selected: ActiveWorkoutSession?, at date: Date,
+                                      rollback: CheckedWriteRollback) throws {
         for other in try context.fetch(FetchDescriptor<ActiveWorkoutSession>())
             where other.id != selected?.id && other.isResumable {
             if other.status == .inProgress {
                 try requireCurrentExecution(other)
+                rollback.captureExecution(other)
                 pause(other, at: date)
             } else if other.steps.contains(where: { $0.timerIsRunning || $0.timerStartedAt != nil }) {
                 try requireCurrentExecution(other)
+                rollback.captureExecution(other)
                 stopTimers(other, at: date)
             }
         }
@@ -423,11 +452,12 @@ extension HealthDataRepository {
     func recoverActiveWorkout(_ session: ActiveWorkoutSession, at date: Date = .now) throws {
         guard session.isResumable else { return }
         try requireCurrentExecution(session)
-        try checkedWrite {
+        try checkedWrite { rollback in
+            rollback.captureExecution(session)
             let current = session.currentStep
             var keep: UUID?
             if session.status == .inProgress {
-                try pauseOtherExecutions(except: session, at: date)
+                try pauseOtherExecutions(except: session, at: date, rollback: rollback)
                 // A clock correction can put a persisted start in the future.
                 // Rebase that segment once so the clock can advance immediately.
                 if let start = session.activeSegmentStartedAt, start > date {

@@ -405,6 +405,54 @@ struct ActiveWorkoutModeTests {
         }
     }
 
+    @Test func recoveryRunsSaveHookEvenWhenNoClockNeedsRepair() throws {
+        enum Failure: Error { case injected }
+        let context = makeContext()
+        let repo = HealthDataRepository(context: context)
+        let now = Date.now
+        let session = try #require(try repo.startActiveWorkout(from: makePlan(repo: repo), at: now))
+        let failing = HealthDataRepository(context: context) { _ in throw Failure.injected }
+        #expect(throws: Failure.self) { try failing.recoverActiveWorkout(session, at: now) }
+        #expect(!context.hasChanges && session.activeSegmentStartedAt == now)
+        try repo.recoverActiveWorkout(session, at: now)
+    }
+
+    @Test func failedStartAndResumeRestoreRunningTimerInOtherSession() throws {
+        enum Failure: Error { case injected }
+        let context = makeContext()
+        let repo = HealthDataRepository(context: context)
+        let plan = try makePlan(repo: repo)
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let later = start.addingTimeInterval(30)
+        let first = try #require(try repo.startActiveWorkout(from: plan, at: start))
+        try repo.moveToNextActiveWorkoutStep(first, at: start)
+        let timer = try #require(first.currentStep)
+        try repo.startActiveStepTimer(timer, at: start)
+        let failing = HealthDataRepository(context: context) { staged in
+            #expect(!staged.autosaveEnabled)
+            #expect(first.status == .paused && !timer.timerIsRunning)
+            throw Failure.injected
+        }
+        #expect(throws: Failure.self) { try failing.startActiveWorkout(from: plan, at: later) }
+        #expect(first.status == .inProgress && first.activeSegmentStartedAt == start)
+        #expect(timer.timerIsRunning && timer.timerStartedAt == start && timer.actualDurationSeconds == nil)
+        #expect(!context.hasChanges && repo.activeWorkoutSessions().count == 1)
+
+        let second = try #require(try repo.startActiveWorkout(from: plan, at: later))
+        try repo.resumeActiveWorkout(first, at: later)
+        try repo.startActiveStepTimer(timer, at: later)
+        let resume = later.addingTimeInterval(12)
+        #expect(throws: Failure.self) { try failing.resumeActiveWorkout(second, at: resume) }
+        #expect(second.status == .paused && second.activeSegmentStartedAt == nil)
+        #expect(first.status == .inProgress && first.updatedAt == later && first.accumulatedActiveSeconds == 30)
+        #expect(timer.timerStartedAt == later && timer.timerIsRunning && timer.timerAccumulatedSeconds == 30)
+        #expect(!context.hasChanges)
+        try repo.resumeActiveWorkout(second, at: resume)
+        #expect(second.status == .inProgress && first.status == .paused)
+        #expect(timer.timerAccumulatedSeconds == 42 && !timer.timerIsRunning)
+        #expect(try ModelContext(context.container).fetchCount(FetchDescriptor<ActiveWorkoutSession>()) == 2)
+    }
+
     @Test func transitionSaveFailuresThrowAndRestoreLiveAndStoredState() throws {
         enum Failure: Error { case injected }
         let context = makeContext()

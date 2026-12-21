@@ -29,6 +29,26 @@ struct WorkoutPlanSnapshot: Codable, Equatable {
     var steps: [WorkoutPlanStepSnapshot]
 }
 
+private extension CheckedWriteRollback {
+    func capturePlan(_ plan: WorkoutPlan) {
+        capture(plan, \.title)
+        capture(plan, \.goalText, \.notes, \.locationNameSnapshot, \.locationCategoryRawSnapshot, \.equipmentSummarySnapshot)
+        capture(plan, \.estimatedDurationMinutes, \.targetEffort)
+        capture(plan, \.locationIDSnapshot)
+        capture(plan, \.isArchived)
+        capture(plan, \.updatedAt)
+        captureChildren(plan, \.steps, inverse: \WorkoutStep.plan)
+        for step in plan.steps {
+            capture(step, \.order)
+            capture(step, \.typeRaw, \.title, \.sideRaw)
+            capture(step, \.instruction, \.equipmentNameSnapshot, \.notes)
+            capture(step, \.sets, \.reps, \.durationSeconds, \.restSeconds)
+            capture(step, \.distanceMeters, \.targetWeightKilograms)
+            capture(step, \.updatedAt)
+        }
+    }
+}
+
 extension HealthDataRepository {
     // MARK: Plans
 
@@ -46,7 +66,7 @@ extension HealthDataRepository {
             let prior = edit.original.steps.first { $0.id == row.id }
             if prior != row { changes[row.id] = try row.targets(comparedTo: prior) }
         }
-        try checkedWrite {
+        try checkedWrite { rollback in
             let existing = try editorRecord(edit, fetch: { context -> WorkoutPlan? in
                 guard let id = edit.original.id else { return nil }
                 return try context.fetch(FetchDescriptor<WorkoutPlan>()).first { $0.id == id }
@@ -64,7 +84,8 @@ extension HealthDataRepository {
             }
 
             let plan = existing ?? WorkoutPlan(title: draft.title.trimmed)
-            if existing == nil { context.insert(plan) }
+            if let existing { rollback.capturePlan(existing) }
+            else { context.insert(plan) }
             if draft.title != edit.original.title { plan.title = draft.title.trimmed }
             plan.goalText = draft.goal.editorText(replacing: plan.goalText)
             plan.notes = draft.notes.editorText(replacing: plan.notes)

@@ -1,6 +1,59 @@
 import Foundation
 import SwiftData
 
+/// Keep the original values on the very instances held by views. A fresh fetch
+/// can return the same mutated object, and editor drafts normalize stored values.
+@MainActor
+final class CheckedWriteRollback {
+    private var detachments: [() -> Void] = []
+    private var restorations: [() -> Void] = []
+
+    func capture<Model: PersistentModel, Value: Equatable>(
+        _ model: Model, _ fields: ReferenceWritableKeyPath<Model, Value>...
+    ) {
+        for field in fields {
+            let original = model[keyPath: field]
+            restorations.append {
+                if model[keyPath: field] != original {
+                    model[keyPath: field] = original
+                }
+            }
+        }
+    }
+
+    /// Retain the original children across deletion and restore both ends of
+    /// the relationship, including removing any newly inserted children.
+    func captureChildren<Parent: PersistentModel, Child: PersistentModel>(
+        _ parent: Parent, _ children: ReferenceWritableKeyPath<Parent, [Child]>,
+        inverse: ReferenceWritableKeyPath<Child, Parent?>
+    ) {
+        let original = parent[keyPath: children]
+        // Unlink new rows while they are still valid. SwiftData can invalidate
+        // their backing data as soon as the insertion is rolled back.
+        detachments.append {
+            for child in parent[keyPath: children] where !original.contains(where: { $0 === child }) {
+                child[keyPath: inverse] = nil
+            }
+        }
+        for child in original {
+            capture(child, inverse)
+        }
+        restorations.append {
+            if !parent[keyPath: children].elementsEqual(original, by: { $0 === $1 }) {
+                parent[keyPath: children] = original
+            }
+        }
+    }
+
+    fileprivate func detachInsertedChildren() {
+        for detach in detachments.reversed() { detach() }
+    }
+
+    fileprivate func restore() {
+        for restore in restorations.reversed() { restore() }
+    }
+}
+
 /// The main read/write seam across modules. Views write through this (so an
 /// `ActivityEvent` is recorded alongside the data, feeding rewards), and the
 /// dashboard / future assistant read cross-module snapshots and trends through it.
@@ -30,44 +83,33 @@ struct HealthDataRepository {
 
     // Never suspend between checking the shared context and saving. SwiftData
     // saves and rolls back the entire context, including unrelated changes.
-    func checkedWrite<T>(_ stage: () throws -> T) throws -> T {
+    func checkedWrite<T>(_ stage: (CheckedWriteRollback) throws -> T) throws -> T {
         guard !context.hasChanges else { throw NellCheckedWriteError.pendingChanges }
+        let rollback = CheckedWriteRollback()
         let autosave = context.autosaveEnabled
-        let previousUndoManager = context.undoManager
-        let undoManager = UndoManager()
-        undoManager.groupsByEvent = false
         context.autosaveEnabled = false
-        context.undoManager = undoManager
-        undoManager.beginUndoGrouping()
-        defer {
-            while undoManager.groupingLevel > 0 {
-                undoManager.endUndoGrouping()
-            }
-            context.undoManager = previousUndoManager
-            context.autosaveEnabled = autosave
-        }
+        defer { context.autosaveEnabled = autosave }
         do {
-            let result = try stage()
+            let result = try stage(rollback)
+            // Coalesce pending edits for the hook, even for update-only writes.
+            context.processPendingChanges()
             try beforeCheckedSave?(context)
             try context.save()
-            while undoManager.groupingLevel > 0 {
-                undoManager.endUndoGrouping()
-            }
             return result
         } catch {
-            while undoManager.groupingLevel > 0 {
-                undoManager.endUndoGrouping()
-            }
-            if undoManager.canUndo {
-                undoManager.undoNestedGroup()
-            }
+            rollback.detachInsertedChildren()
+            // Reinstate deleted children before repairing live references.
+            // On iOS 18 registered objects can still expose staged values.
             context.rollback()
+            rollback.restore()
+            // Restoring via model setters can itself mark the context dirty.
+            if context.hasChanges { context.rollback() }
             throw error
         }
     }
 
     func addMealChecked(_ meal: Meal) throws {
-        try checkedWrite {
+        try checkedWrite { rollback in
             guard meal.modelContext == nil, !meal.rawText.trimmed.isEmpty,
                   NellMealRepeatDraft.validNutrition(calories: meal.calories,
                       grams: [meal.proteinGrams, meal.carbsGrams, meal.fatGrams]) else {
@@ -75,7 +117,7 @@ struct HealthDataRepository {
             }
             let meals = try context.fetch(FetchDescriptor<Meal>())
                 .filter { Calendar.current.isDate($0.timestamp, inSameDayAs: meal.timestamp) } + [meal]
-            let rollup = try stageRollup(on: meal.timestamp)
+            let rollup = try stageRollup(on: meal.timestamp, rollback: rollback)
             rollup.mealsLogged = meals.count
             rollup.totalCalories = Self.recordedCalories(meals)
             context.insert(meal)
@@ -84,7 +126,7 @@ struct HealthDataRepository {
     }
 
     func addWorkoutChecked(_ session: WorkoutSession) throws {
-        try checkedWrite {
+        try checkedWrite { rollback in
             let proposal = WorkoutProposal(type: session.type, perceivedEffort: session.perceivedEffort,
                 durationMinutes: session.durationMinutes, sets: session.sets.map {
                     WorkoutSetProposal(exercise: $0.exerciseName, reps: $0.reps, weightKilograms: $0.weightKilograms)
@@ -92,16 +134,16 @@ struct HealthDataRepository {
             guard session.modelContext == nil, NellCoachProposalValidation.workout(proposal) else {
                 throw NellDraftError("Review the workout type, duration, effort and sets.")
             }
-            try stageWorkoutRollup(for: session)
+            try stageWorkoutRollup(for: session, rollback: rollback)
             context.insert(session)
             insertEvent(.workoutCompleted, detail: session.type)
         }
     }
 
     func addSleepChecked(_ entry: SleepEntry) throws {
-        try checkedWrite {
+        try checkedWrite { rollback in
             try NellSleepDraft.validate(entry)
-            let rollup = try stageRollup(on: entry.date)
+            let rollup = try stageRollup(on: entry.date, rollback: rollback)
             let latest = try context.fetch(FetchDescriptor<SleepEntry>(
                 sortBy: [SortDescriptor(\SleepEntry.date, order: .reverse)]
             )).first { $0.date > entry.date && Calendar.current.isDate($0.date, inSameDayAs: entry.date) } ?? entry
@@ -113,9 +155,9 @@ struct HealthDataRepository {
     }
 
     func addCheckInChecked(_ checkIn: DailyCheckIn) throws {
-        try checkedWrite {
+        try checkedWrite { rollback in
             try NellCheckInDraft.validate(checkIn)
-            let rollup = try stageRollup(on: checkIn.date)
+            let rollup = try stageRollup(on: checkIn.date, rollback: rollback)
             let latest = try context.fetch(FetchDescriptor<DailyCheckIn>(
                 sortBy: [SortDescriptor(\DailyCheckIn.date, order: .reverse)]
             )).first { $0.date > checkIn.date && Calendar.current.isDate($0.date, inSameDayAs: checkIn.date) } ?? checkIn
@@ -127,12 +169,20 @@ struct HealthDataRepository {
     }
 
     // Only invalidate the day's narrative and the fields owned by this write.
-    func stageRollup(on date: Date) throws -> DailyRollup {
+    func stageRollup(on date: Date, rollback: CheckedWriteRollback) throws -> DailyRollup {
         let day = Calendar.current.startOfDay(for: date)
         let existing = try context.fetch(FetchDescriptor<DailyRollup>())
             .first { Calendar.current.isDate($0.date, inSameDayAs: day) }
         let rollup = existing ?? DailyRollup(date: day)
-        if existing == nil { context.insert(rollup) }
+        if let existing {
+            rollback.capture(existing, \.summaryText, \.modelUsed, \.workoutType)
+            rollback.capture(existing, \.mealsLogged)
+            rollback.capture(existing, \.totalCalories, \.sleepQuality, \.energy, \.mood)
+            rollback.capture(existing, \.sleepHours)
+            rollback.capture(existing, \.workoutCompleted)
+        } else {
+            context.insert(rollup)
+        }
         rollup.summaryText = nil
         rollup.modelUsed = nil
         return rollup

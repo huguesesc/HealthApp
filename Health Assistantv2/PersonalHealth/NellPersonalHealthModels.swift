@@ -209,7 +209,7 @@ extension HealthDataRepository {
     /// Apply only the reviewed fields and invalidate shared context after commit.
     func savePersonalHealth(_ draft: NellPersonalHealthDraft, original: NellPersonalHealthDraft? = nil) throws {
         guard draft.isValid else { throw NellPersonalHealthError.invalidBirthYear }
-        let invalidate = try checkedWrite {
+        let invalidate = try checkedWrite { rollback in
             let existing: HealthProfile?
             if let original {
                 existing = try editorRecord(NellEdit(original), fetch: {
@@ -225,7 +225,8 @@ extension HealthDataRepository {
             let sex = profile.sexForHealthRaw
             let year = profile.birthYear
             let birthday = profile.birthDateKey
-            if existing == nil { context.insert(profile) }
+            if let existing { rollback.captureProfile(existing) }
+            else { context.insert(profile) }
             draft.applyChanges(from: original, to: profile)
             profile.updatedAt = .now
             return shared && (!draft.shareWithCoach || sex != profile.sexForHealthRaw ||
@@ -257,8 +258,11 @@ extension HealthDataRepository {
         guard flow != .unspecified || !symptoms.isEmpty || normalizedNote != nil else {
             throw NellDraftError("Choose a flow, symptom or note before saving.")
         }
-        try checkedWrite {
+        try checkedWrite { rollback in
             if let record = try cycleDays().first(where: { $0.dayKey == dayKey }) {
+                rollback.capture(record, \.flowRaw, \.symptomValues)
+                rollback.capture(record, \.note)
+                rollback.capture(record, \.updatedAt)
                 record.flowRaw = flow.rawValue
                 record.symptomValues = symptoms.map(\.rawValue).sorted().joined(separator: ",")
                 record.note = normalizedNote

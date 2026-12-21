@@ -148,6 +148,40 @@ struct NellManualLoggingTests {
         }
     }
 
+    @Test func failedSleepAndCheckInRestoreExistingRollupAndAutosave() throws {
+        let context = ModelContext(PersistenceController(inMemory: true).container)
+        context.autosaveEnabled = true
+        let day = Calendar.current.startOfDay(for: .now)
+        let rollup = DailyRollup(date: day, sleepHours: 7.5, sleepQuality: 4, energy: 2, mood: 3,
+                                 summaryText: "Earlier", modelUsed: "Original")
+        context.insert(rollup)
+        try context.save()
+        let writer = HealthDataRepository(context: context) { staged in
+            #expect(!staged.autosaveEnabled && rollup.summaryText == nil && rollup.modelUsed == nil)
+            throw Failure.injected
+        }
+        #expect(throws: Failure.self) {
+            try writer.addSleepChecked(SleepEntry(date: day, perceivedQuality: 1))
+        }
+        #expect(context.autosaveEnabled && !context.hasChanges)
+        #expect(rollup.sleepQuality == 4 && rollup.sleepHours == 7.5)
+        #expect(rollup.summaryText == "Earlier" && rollup.modelUsed == "Original")
+        #expect(throws: Failure.self) {
+            try writer.addCheckInChecked(DailyCheckIn(date: day, energy: 5))
+        }
+        #expect(context.autosaveEnabled && !context.hasChanges)
+        #expect(rollup.energy == 2 && rollup.mood == 3)
+        #expect(rollup.summaryText == "Earlier" && rollup.modelUsed == "Original")
+        let repo = HealthDataRepository(context: context)
+        try repo.addSleepChecked(SleepEntry(date: day, perceivedQuality: 1))
+        try repo.addCheckInChecked(DailyCheckIn(date: day, energy: 5))
+        let reader = ModelContext(context.container)
+        #expect(try reader.fetchCount(FetchDescriptor<ActivityEvent>()) == 2)
+        let saved = try #require(try reader.fetch(FetchDescriptor<DailyRollup>()).first)
+        #expect(saved.sleepQuality == 1 && saved.sleepHours == nil && saved.energy == 5 && saved.mood == nil)
+        #expect(context.autosaveEnabled && !context.hasChanges)
+    }
+
     @Test func overnightSleepRetriesOnWakeDayWithoutInventingRatings() throws {
         let controller = PersistenceController(inMemory: true)
         let context = controller.container.mainContext
