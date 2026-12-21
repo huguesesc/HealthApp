@@ -10,7 +10,10 @@ enum NellDataResetError: Error {
 @MainActor
 enum NellLocalDataGeneration {
     private(set) static var current = UUID()
-    static func advance() { current = UUID() }
+    static func advance() {
+        current = UUID()
+        HealthSync.shared.reset()
+    }
 }
 
 @MainActor

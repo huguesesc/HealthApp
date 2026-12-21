@@ -97,11 +97,13 @@ private struct NellTodayContent: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var health: HealthSync { .shared }
+
     private var dailyOverview: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             NellSectionHeader(
                 title: "Daily Overview",
-                subtitle: "Only values available from your logs and Apple Health are shown."
+                subtitle: health.isAvailable ? "Apple Health · \(health.message)" : health.message
             )
 
             LazyVGrid(
@@ -127,7 +129,7 @@ private struct NellTodayContent: View {
                 NellMetricTile(
                     title: "Steps",
                     value: stepsValue,
-                    detail: todayRollup?.healthStepCount == nil ? "Apple Health not synced" : "Today",
+                    detail: todayRollup?.healthStepCount == nil ? "No steps available" : health.detail(for: .steps, day: today.day),
                     systemImage: "figure.walk",
                     tint: NellPalette.nutrition
                 )
@@ -140,6 +142,13 @@ private struct NellTodayContent: View {
                     systemImage: "fork.knife",
                     tint: NellPalette.amberInk
                 )
+            }
+            if let count = todayRollup?.healthWorkoutCount, count > 0 {
+                Text("Logged workouts · \(workoutsToday.count)\nApple Health workouts · \(count)\n"
+                    + health.detail(for: .workouts, day: today.day)
+                    + (workoutsToday.isEmpty ? "" : ". These may overlap."))
+                    .font(Theme.FontToken.caption)
+                    .foregroundStyle(NellPalette.textSecondary)
             }
         }
     }
@@ -276,17 +285,21 @@ private struct NellTodayContent: View {
     }
 
     private var sleepValue: String {
+        if let hours = today.sleep?.recordedHours { return String(format: "%.1f h", hours) }
         if let healthSleep = todayRollup?.healthSleepHours {
             return String(format: "%.1f h", healthSleep)
         }
         guard let sleep = today.sleep else { return "—" }
-        if let hours = sleep.recordedHours { return String(format: "%.1f h", hours) }
         if let quality = sleep.perceivedQuality { return "\(quality)/5" }
         return "Logged"
     }
 
     private var sleepDetail: String {
-        if todayRollup?.healthSleepHours != nil { return "Apple Health summary" }
+        if let hours = todayRollup?.healthSleepHours {
+            let source = health.detail(for: .sleep, day: today.day)
+            guard today.sleep?.recordedHours != nil else { return source }
+            return "Logged for today\n" + String(format: "%.1f h · ", hours) + source
+        }
         return today.sleep == nil ? "No sleep logged today" : "Logged for today"
     }
 
@@ -313,7 +326,7 @@ private struct NellTodayContent: View {
         if checkInToday == nil {
             return "There is no check-in for today yet. A quick self-report gives Nell better context without making a diagnosis."
         }
-        if workoutsToday.isEmpty, (todayRollup?.healthExerciseMinutes ?? 0) == 0 {
+        if workoutsToday.isEmpty, (todayRollup?.healthWorkoutCount ?? 0) == 0, (todayRollup?.healthExerciseMinutes ?? 0) == 0 {
             return "No workout or Apple Health exercise minutes are recorded today. Rest may be appropriate, or you can choose a short session in Train."
         }
         if mealsToday.isEmpty {

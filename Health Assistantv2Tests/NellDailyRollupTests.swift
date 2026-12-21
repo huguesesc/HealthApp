@@ -115,7 +115,7 @@ struct NellDailyRollupTests {
         let local = HealthDataRepository(context: context, calendar: paris)
         try local.addMealChecked(Meal(timestamp: day, rawText: "Midnight snack"))
         let row = try #require(local.dailyRollup(on: day).stored)
-        local.applyHealthImports([HealthKitDailyImport(date: day, stepCount: 100, calendar: paris)])
+        try local.applyHealthImports([HealthKitDailyImport(date: day, stepCount: 100, calendar: paris)])
         #expect(row.healthStepCount == 100)
         let away = HealthDataRepository(context: context, calendar: utc)
         let history = away.recentRollupSnapshots(days: 1, endingOn: day)

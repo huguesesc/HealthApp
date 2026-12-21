@@ -42,6 +42,7 @@
 		18C7B1162FF3E65A00218ACA /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1152FF3E65A00218ACA /* SettingsView.swift */; };
 		18C7B1212FF3E65A00218ACA /* HealthKitImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1232FF3E65A00218ACA /* HealthKitImport.swift */; };
 		18C7B1222FF3E65A00218ACA /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C7B1242FF3E65A00218ACA /* HealthKitService.swift */; };
+		DD8324F8167D42CC907B10C1 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8324F8167D42CC907B10C2 /* HealthSync.swift */; };
 		E11A20261129000000000007 /* NellWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E11A20261129000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E11A2026112900000000000C /* NellWorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11A2026112900000000000B; };
 		E11A2026112900000000000D /* NellWorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11A2026112900000000000B; };
@@ -119,6 +120,7 @@
 		18C7B1152FF3E65A00218ACA /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		18C7B1232FF3E65A00218ACA /* HealthKitImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitImport.swift; sourceTree = "<group>"; };
 		18C7B1242FF3E65A00218ACA /* HealthKitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitService.swift; sourceTree = "<group>"; };
+		DD8324F8167D42CC907B10C2 /* HealthSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSync.swift; sourceTree = "<group>"; };
 		E11A20261129000000000002 /* NellWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NellWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E11A2026112900000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellWorkoutActivityAttributes.swift; sourceTree = "<group>"; };
 		E11A20261129000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NellWorkoutActivityCard.swift; sourceTree = "<group>"; };
@@ -371,6 +373,7 @@
 			children = (
 				18C7B1232FF3E65A00218ACA /* HealthKitImport.swift */,
 				18C7B1242FF3E65A00218ACA /* HealthKitService.swift */,
+				DD8324F8167D42CC907B10C2 /* HealthSync.swift */,
 			);
 			path = HealthKit;
 			sourceTree = "<group>";
@@ -583,6 +586,7 @@
 				18C7B1162FF3E65A00218ACA /* SettingsView.swift in Sources */,
 				18C7B1212FF3E65A00218ACA /* HealthKitImport.swift in Sources */,
 				18C7B1222FF3E65A00218ACA /* HealthKitService.swift in Sources */,
+				DD8324F8167D42CC907B10C1 /* HealthSync.swift in Sources */,
 				E11A2026112900000000000C,
 				E11A20261129000000000014,
 			);
@@ -751,7 +755,7 @@
 				DEVELOPMENT_TEAM = JSHV5HVJ6G;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, and heart summaries for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, heart rate, weight and height for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Nell lets you control the Music app while you work out, if you choose to connect it.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "If you enable App Lock, Nell uses device authentication to protect access to your private health records.";
 				INFOPLIST_FILE = NellWidgets/AppInfo.plist;
@@ -787,7 +791,7 @@
 				DEVELOPMENT_TEAM = JSHV5HVJ6G;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, and heart summaries for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Nell reads optional Apple Health activity, workouts, sleep, heart rate, weight and height for your daily overview and coaching. If you request a birthday import, the date is copied to your local profile.";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Nell lets you control the Music app while you work out, if you choose to connect it.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "If you enable App Lock, Nell uses device authentication to protect access to your private health records.";
 				INFOPLIST_FILE = NellWidgets/AppInfo.plist;

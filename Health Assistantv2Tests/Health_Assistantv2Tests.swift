@@ -46,4 +46,20 @@ struct Health_Assistantv2Tests {
         #expect(rollup.healthSleepHours == 7.25)
         #expect(rollup.healthRestingHeartRate == 58)
     }
+
+    @Test func missingImportsRetainPreviousValuesAndZeroIsAnObservation() {
+        let row = DailyRollup(date: .now, workoutCompleted: true, workoutType: "Run",
+                              healthStepCount: 123, healthActiveEnergyKcal: 201,
+                              healthExerciseMinutes: 21, healthWorkoutCount: 1,
+                              healthWorkoutSummary: "Run, 21 min", healthSleepHours: 7,
+                              healthRestingHeartRate: 62, summaryText: "Earlier", modelUsed: "Model")
+        HealthKitImportMerger.apply(HealthKitDailyImport(date: row.date), to: row)
+        #expect(row.summaryText == "Earlier" && row.modelUsed == "Model")
+        HealthKitImportMerger.apply(HealthKitDailyImport(date: row.date, stepCount: 0), to: row)
+        #expect(row.healthStepCount == 0 && row.healthActiveEnergyKcal == 201)
+        #expect(row.healthExerciseMinutes == 21 && row.healthRestingHeartRate == 62)
+        #expect(row.healthWorkoutCount == 1 && row.healthWorkoutSummary == "Run, 21 min")
+        #expect(row.healthSleepHours == 7 && row.workoutCompleted && row.workoutType == "Run")
+        #expect(row.summaryText == nil && row.modelUsed == nil)
+    }
 }

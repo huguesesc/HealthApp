@@ -9,13 +9,11 @@ struct SettingsView: View {
     @State private var replayingSetup = false
 
     @AppStorage(NellAIConnection.consentKey) private var aiConsentData = Data()
-    @State private var isHealthSyncing = false
-    @State private var healthStatus = "Not connected yet."
-
-    private let healthKit = HealthKitService()
+    @State private var confirmRemoval = false
+    private var health: HealthSync { .shared }
 
     private var repo: HealthDataRepository {
-        HealthDataRepository(context: modelContext)
+        HealthDataRepository(context: modelContext, calendar: .current)
     }
 
     var body: some View {
@@ -109,35 +107,64 @@ struct SettingsView: View {
 
     private var appleHealthSection: some View {
         Section {
-            Label(
-                healthKit.isAvailable ? "Available on this device." : "Not available on this device.",
-                systemImage: healthKit.isAvailable ? "heart.text.square" : "exclamationmark.triangle"
-            )
-            .foregroundStyle(healthKit.isAvailable ? NellPalette.textSecondary : NellPalette.destructive)
+            HStack {
+                if health.busy { ProgressView() }
+                Text(health.message)
+                    .accessibilityIdentifier("settings.health.status")
+            }
 
-            Button("Connect Apple Health", action: connectAppleHealth)
-                .disabled(!healthKit.isAvailable || isHealthSyncing)
+            Button("Request Apple Health permissions") {
+                health.start()
+            }
+            .disabled(!health.isAvailable || health.busy)
 
-            Button("Sync Apple Health", action: syncAppleHealth)
-                .disabled(!healthKit.isAvailable || isHealthSyncing)
+            Button("Sync Apple Health") {
+                health.start(repository: repo)
+            }
+            .disabled(!health.isAvailable || health.busy)
 
-            if isHealthSyncing {
-                HStack(spacing: Theme.Spacing.xs) {
-                    ProgressView()
-                    Text("Syncing…")
+            if case .finished(let receipt) = health.state {
+                DisclosureGroup("Results for the last \(receipt.dayCount) days") {
+                    ForEach(HealthMetric.allCases, id: \.self) { metric in
+                        LabeledContent(metric.rawValue, value: outcomeText(receipt.outcomes[metric]))
+                    }
+                    Text("No records can mean there is no data or read access is limited.")
+                        .font(.caption)
                 }
             }
 
-            Text(healthStatus)
-                .font(Theme.FontToken.caption)
-                .foregroundStyle(NellPalette.textSecondary)
+            Button("Remove local Apple Health imports", role: .destructive) {
+                confirmRemoval = true
+            }
+            .disabled(health.busy)
+            .confirmationDialog("Remove Apple Health imports from Nell?", isPresented: $confirmRemoval,
+                                titleVisibility: .visible) {
+                Button("Remove local imports", role: .destructive) {
+                    health.removeImports(repository: repo)
+                }
+            } message: {
+                Text("This removes synced summaries and measurements from Nell. "
+                    + "Manual logs, your profile, Apple Health originals and permissions stay unchanged.")
+            }
         } header: {
             Text("Apple Health")
         } footer: {
             Text(
-                "Nell reads Apple Health activity, workouts, sleep and heart summaries for personal coaching. "
-                    + "Raw HealthKit samples stay on device. Compact summaries reach an AI provider only after separate permission to share saved context."
+                "Nell reads optional activity, workouts, sleep, heart rate, weight and height. "
+                    + "Missing results keep earlier copies, which may be out of date. "
+                    + "Raw samples stay on device. Compact summaries reach an AI provider only with separate saved-context permission."
             )
+        }
+    }
+
+    private func outcomeText(_ outcome: HealthReadOutcome?) -> String {
+        switch outcome {
+        case .records: return "Records available"
+        case .empty: return "No records"
+        case .unreadable: return "Couldn’t read"
+        case .unavailable: return "Unavailable"
+        case .failed: return "Query failed"
+        case nil: return "Unknown"
         }
     }
 
@@ -160,50 +187,6 @@ struct SettingsView: View {
                 .font(Theme.FontToken.caption)
                 .foregroundStyle(NellPalette.textSecondary)
         }
-    }
-
-    private func connectAppleHealth() {
-        isHealthSyncing = true
-        healthStatus = "Requesting Apple Health permission…"
-        Task { @MainActor in
-            do {
-                try await healthKit.requestAuthorization()
-                healthStatus = "Connected. Tap Sync Apple Health to import recent data."
-            } catch {
-                healthStatus = Self.describeHealthError(error)
-            }
-            isHealthSyncing = false
-        }
-    }
-
-    private func syncAppleHealth() {
-        isHealthSyncing = true
-        healthStatus = "Syncing recent Apple Health data…"
-        let generation = NellLocalDataGeneration.current
-        Task { @MainActor in
-            defer { isHealthSyncing = false }
-            do {
-                try await healthKit.requestAuthorization()
-                guard generation == NellLocalDataGeneration.current else { return }
-                let imports = try await healthKit.fetchDailyImports(days: 30)
-                // Never re-create erased records from a pre-reset import.
-                guard generation == NellLocalDataGeneration.current else { return }
-                repo.applyHealthImports(imports)
-                healthStatus = imports.isEmpty
-                    ? "Connected, but no recent Apple Health data was found."
-                    : "Synced \(imports.count) day(s) from Apple Health."
-            } catch {
-                healthStatus = Self.describeHealthError(error)
-            }
-        }
-    }
-
-    private static func describeHealthError(_ error: Error) -> String {
-        if let localized = error as? LocalizedError,
-           let description = localized.errorDescription {
-            return description
-        }
-        return "Could not sync Apple Health. Check permissions in the Health app."
     }
 }
 

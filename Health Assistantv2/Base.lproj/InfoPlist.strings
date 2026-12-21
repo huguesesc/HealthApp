@@ -1,2 +1,2 @@
 "CFBundleDisplayName" = "Nell";
-"NSHealthShareUsageDescription" = "Nell reads Apple Health activity, workouts, sleep, and heart summaries to personalise your daily overview and Coach guidance.";
+"NSHealthShareUsageDescription" = "Nell reads Apple Health activity, workouts, sleep, heart rate, weight and height to personalise your daily overview and Coach guidance. You can also request a separate birthday import for your local profile.";

@@ -22,6 +22,7 @@ struct BodyMetricTrendSnapshot: Codable, Equatable {
     var latestHeightDate: Date?
     var comparisonWeightDate: Date?
     var weightChangeKilograms: Double?
+    var healthImportsMayBeStale: Bool? = nil
 
     static func valid(_ value: Double?) -> Bool {
         guard let value else { return false }
@@ -30,25 +31,33 @@ struct BodyMetricTrendSnapshot: Codable, Equatable {
 
     /// Use the nearest available baseline at least 30 calendar days earlier.
     static func trend(entries: [BodyMetricEntry], calendar: Calendar) -> Self? {
+        // Health aggregates use midnight as a day key. On an exact tie,
+        // prefer the user's own measurement regardless of fetch order.
+        func earlier(_ lhs: BodyMetricEntry, _ rhs: BodyMetricEntry) -> Bool {
+            if lhs.timestamp != rhs.timestamp { return lhs.timestamp < rhs.timestamp }
+            return lhs.sourceRaw == BodyMetricSource.healthKit.rawValue && rhs.sourceRaw == BodyMetricSource.manual.rawValue
+        }
         let weights = entries.filter { valid($0.weightKilograms) }
-        let weight = weights.max { $0.timestamp < $1.timestamp }
-        let height = entries.filter { valid($0.heightCentimeters) }.max { $0.timestamp < $1.timestamp }
+        let weight = weights.max(by: earlier)
+        let height = entries.filter { valid($0.heightCentimeters) }.max(by: earlier)
         guard let latest = [weight?.timestamp, height?.timestamp].compactMap({ $0 }).max() else { return nil }
 
         var comparison: BodyMetricEntry?
         if let weight, let cutoff = calendar.date(byAdding: .day, value: -30, to: weight.timestamp) {
             let lastDay = calendar.startOfDay(for: cutoff)
             comparison = weights.filter { calendar.startOfDay(for: $0.timestamp) <= lastDay }
-                .max { $0.timestamp < $1.timestamp }
+                .max(by: earlier)
         }
         var change: Double?
         if let latestWeight = weight?.weightKilograms, let earlier = comparison?.weightKilograms {
             change = latestWeight - earlier
         }
+        let imported = [weight, height, comparison].contains { $0?.sourceRaw == BodyMetricSource.healthKit.rawValue }
         return Self(latestDate: latest, latestWeightKilograms: weight?.weightKilograms,
                     latestHeightCentimeters: height?.heightCentimeters,
                     latestWeightDate: weight?.timestamp, latestHeightDate: height?.timestamp,
-                    comparisonWeightDate: comparison?.timestamp, weightChangeKilograms: change)
+                    comparisonWeightDate: comparison?.timestamp, weightChangeKilograms: change,
+                    healthImportsMayBeStale: imported ? true : nil)
     }
 }
 

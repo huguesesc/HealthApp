@@ -236,16 +236,67 @@ struct HealthDataRepository {
 
     // MARK: - Daily rollup (cheap history layer)
 
-    func applyHealthImports(_ imports: [HealthKitDailyImport]) {
+    func applyHealthImports(_ imports: [HealthKitDailyImport]) throws {
         guard !imports.isEmpty else { return }
-        for imported in imports {
-            let day = calendar.startOfDay(for: imported.date)
-            let existing = rollup(for: day)
-            let rollup = existing ?? DailyRollup(date: day)
-            HealthKitImportMerger.apply(imported, to: rollup)
-            if existing == nil { context.insert(rollup) }
+        try checkedWrite { rollback in
+            for imported in imports {
+                // Keep the absolute midnight chosen by the query calendar, even
+                // if the device time zone changed while HealthKit was reading.
+                let day = imported.date
+                if imported.hasRollupValues {
+                    let existing = try context.fetch(FetchDescriptor<DailyRollup>(
+                        predicate: #Predicate { $0.date == day })).first
+                    let row = existing ?? DailyRollup(date: day)
+                    if let existing { captureHealthFields(existing, rollback: rollback) }
+                    HealthKitImportMerger.apply(imported, to: row)
+                    if existing == nil { context.insert(row) }
+                }
+                if imported.weightKilograms != nil || imported.heightCentimeters != nil {
+                    let source = BodyMetricSource.healthKit.rawValue
+                    let existing = try context.fetch(FetchDescriptor<BodyMetricEntry>(
+                        predicate: #Predicate { $0.timestamp == day && $0.sourceRaw == source })).first
+                    let entry = existing ?? BodyMetricEntry(timestamp: day, source: .healthKit)
+                    if let existing { rollback.capture(existing, \.weightKilograms, \.heightCentimeters) }
+                    if let weight = imported.weightKilograms, entry.weightKilograms != weight {
+                        entry.weightKilograms = weight
+                    }
+                    if let height = imported.heightCentimeters, entry.heightCentimeters != height {
+                        entry.heightCentimeters = height
+                    }
+                    if existing == nil { context.insert(entry) }
+                }
+            }
         }
-        persist()
+    }
+
+    /// Explicit local removal only. Do not delete shared rollups, manual
+    /// measurements, sessions, events, or any records in the Health store.
+    func removeHealthImports() throws {
+        try checkedWrite { rollback in
+            for row in try context.fetch(FetchDescriptor<DailyRollup>()) where row.hasHealthImports {
+                captureHealthFields(row, rollback: rollback)
+                row.healthStepCount = nil
+                row.healthActiveEnergyKcal = nil
+                row.healthExerciseMinutes = nil
+                row.healthRestingHeartRate = nil
+                row.healthSleepHours = nil
+                row.healthWorkoutCount = nil
+                row.healthWorkoutSummary = nil
+                row.invalidateSummary()
+            }
+            let source = BodyMetricSource.healthKit.rawValue
+            for entry in try context.fetch(FetchDescriptor<BodyMetricEntry>(
+                predicate: #Predicate { $0.sourceRaw == source })) {
+                context.delete(entry)
+            }
+        }
+    }
+
+    private func captureHealthFields(_ row: DailyRollup, rollback: CheckedWriteRollback) {
+        rollback.capture(row, \.healthStepCount, \.healthActiveEnergyKcal, \.healthExerciseMinutes,
+                         \.healthWorkoutCount, \.healthRestingHeartRate)
+        rollback.capture(row, \.healthSleepHours)
+        rollback.capture(row, \.healthWorkoutSummary, \.summaryText, \.modelUsed)
     }
 
     private func meals(in range: Range<Date>) throws -> [Meal] {
@@ -403,7 +454,8 @@ struct HealthDataRepository {
         if let resting = rollup.healthRestingHeartRate {
             parts.append("\(resting) bpm resting HR")
         }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        guard !parts.isEmpty else { return nil }
+        return "Apple Health saved copy (may be stale, workouts may overlap manual logs) · " + parts.joined(separator: ", ")
     }
 
     /// Attach an AI-generated summary to today's rollup (upserting it first), and
@@ -446,12 +498,6 @@ struct HealthDataRepository {
         try? context.save()
     }
 
-    private func rollup(for day: Date) -> DailyRollup? {
-        let normalized = calendar.startOfDay(for: day)
-        return fetch(sortedBy: \DailyRollup.date)
-            .first { $0.date == normalized }
-    }
-
     private func fetch<T: PersistentModel>(
         sortedBy keyPath: KeyPath<T, Date>,
         order: SortOrder = .reverse
@@ -479,6 +525,7 @@ struct RollupSnapshot: Codable, Equatable {
     var healthSleepHours: Double?
     var healthRestingHeartRate: Int?
     var screenTimeExceeded: Bool?
+    var healthImportsMayBeStale: Bool? = nil
     /// Coverage among logged meals, not coverage of total food intake.
     var calorieRecordsCount: Int? = nil
     var sleepHours: Double? = nil

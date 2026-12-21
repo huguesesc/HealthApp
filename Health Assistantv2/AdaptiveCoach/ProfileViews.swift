@@ -382,6 +382,11 @@ struct BodyMetricsView: View {
                     if let height = trend.latestHeightCentimeters, let date = trend.latestHeightDate {
                         LabeledContent(heightText(height)) { Text(date, style: .date) }
                     }
+                    if trend.healthImportsMayBeStale == true {
+                        Text("Includes saved Apple Health measurements. Check History for sync dates.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     if let text = trendText(trend) {
                         Label(text, systemImage: "chart.line.uptrend.xyaxis")
                             .font(.subheadline)
@@ -437,6 +442,15 @@ struct BodyMetricsView: View {
                 Text(entry.timestamp, format: .dateTime.day().month().year())
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            if entry.sourceRaw == BodyMetricSource.healthKit.rawValue {
+                let day = entry.timestamp
+                if entry.weightKilograms != nil {
+                    Text("Weight · \(HealthSync.shared.detail(for: .weight, day: day))").font(.caption)
+                }
+                if entry.heightCentimeters != nil {
+                    Text("Height · \(HealthSync.shared.detail(for: .height, day: day))").font(.caption)
+                }
             }
             if let note = entry.note, !note.isEmpty {
                 Text(note)

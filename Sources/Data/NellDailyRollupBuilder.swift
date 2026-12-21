@@ -33,6 +33,13 @@ extension SleepEntry {
     }
 }
 
+extension DailyRollup {
+    var hasHealthImports: Bool {
+        healthStepCount != nil || healthActiveEnergyKcal != nil || healthExerciseMinutes != nil ||
+            healthWorkoutCount != nil || healthWorkoutSummary != nil || healthSleepHours != nil || healthRestingHeartRate != nil
+    }
+}
+
 /// A read-only local day. Raw timestamps can be regrouped after travel, but
 /// imported aggregates and narratives only belong to their original day key.
 @MainActor
@@ -58,10 +65,7 @@ struct NellDailyRollupBuilder {
 
     var hasRecords: Bool {
         !meals.isEmpty || !workouts.isEmpty || sleep != nil || checkIn != nil ||
-            stored?.healthStepCount != nil || stored?.healthActiveEnergyKcal != nil ||
-            stored?.healthExerciseMinutes != nil || stored?.healthWorkoutCount != nil ||
-            stored?.healthWorkoutSummary != nil || stored?.healthSleepHours != nil ||
-            stored?.healthRestingHeartRate != nil || stored?.screenTimeExceeded != nil
+            stored?.hasHealthImports == true || stored?.screenTimeExceeded != nil
     }
 
     static func recordedCalories(_ meals: [Meal]) -> Int? {
@@ -85,6 +89,7 @@ struct NellDailyRollupBuilder {
             healthExerciseMinutes: stored?.healthExerciseMinutes, healthWorkoutCount: stored?.healthWorkoutCount,
             healthWorkoutSummary: stored?.healthWorkoutSummary, healthSleepHours: stored?.healthSleepHours,
             healthRestingHeartRate: stored?.healthRestingHeartRate, screenTimeExceeded: stored?.screenTimeExceeded,
+            healthImportsMayBeStale: stored?.hasHealthImports == true ? true : nil,
             calorieRecordsCount: meals.filter { ($0.calories ?? -1) >= 0 }.count,
             sleepHours: sleep?.recordedHours
         )
