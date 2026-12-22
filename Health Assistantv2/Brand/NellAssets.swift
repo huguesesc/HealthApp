@@ -18,6 +18,7 @@ enum NellAsset: String, CaseIterable, Identifiable, Sendable {
     case mascotProgress = "NellMascotProgress"
     case mascotBalance = "NellMascotBalance"
     case mascotSuccess = "NellMascotSuccess"
+    case mascotGuardian = "NellMascotGuardian"
 
     var id: String { rawValue }
 
@@ -43,6 +44,8 @@ enum NellAsset: String, CaseIterable, Identifiable, Sendable {
             return "figure.mind.and.body"
         case .mascotSuccess:
             return "checkmark.seal.fill"
+        case .mascotGuardian:
+            return "lock.shield.fill"
         }
     }
 
@@ -60,7 +63,8 @@ enum NellAsset: String, CaseIterable, Identifiable, Sendable {
     var isMascot: Bool {
         switch self {
         case .mascotThoughtful, .mascotWave, .mascotNutrition, .mascotTraining,
-             .mascotRecovery, .mascotProgress, .mascotBalance, .mascotSuccess:
+             .mascotRecovery, .mascotProgress, .mascotBalance, .mascotSuccess,
+             .mascotGuardian:
             return true
         default:
             return false
@@ -96,7 +100,8 @@ enum NellMascotPose: String, CaseIterable, Identifiable, Sendable {
         case .training: return .mascotTraining
         case .recovery: return .mascotRecovery
         case .progress: return .mascotProgress
-        case .balance, .guardian: return .mascotBalance
+        case .balance: return .mascotBalance
+        case .guardian: return .mascotGuardian
         case .success: return .mascotSuccess
         }
     }
