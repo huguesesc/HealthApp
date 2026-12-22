@@ -77,7 +77,8 @@ struct NellWorkoutExecutionHistoryView: View {
         NellCard {
             HStack(spacing: Theme.Spacing.md) {
                 WorkoutMotionView(
-                    title: session.currentStep?.title ?? session.titleSnapshot,
+                    references: session.currentStepIllustrationReferences,
+                    fallbackTitle: session.currentStep?.title ?? session.titleSnapshot,
                     type: session.currentStep?.type,
                     presentation: .compact
                 )

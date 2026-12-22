@@ -125,7 +125,8 @@ struct NellActiveWorkoutContainerView: View {
             )
         } else {
             WorkoutMotionView(
-                title: step.title,
+                references: [step.exerciseIDSnapshot, step.title].compactMap { $0 },
+                fallbackTitle: step.title,
                 type: step.type,
                 presentation: .pair,
                 showsLabels: false

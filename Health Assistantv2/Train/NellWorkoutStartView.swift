@@ -31,7 +31,8 @@ struct NellWorkoutStartView: View {
                         NellFeaturedCard(tint: NellPalette.training) {
                             HStack(spacing: Theme.Spacing.md) {
                                 WorkoutMotionView(
-                                    title: session.currentStep?.title ?? session.titleSnapshot,
+                                    references: session.currentStepIllustrationReferences,
+                                    fallbackTitle: session.currentStep?.title ?? session.titleSnapshot,
                                     type: session.currentStep?.type,
                                     presentation: .compact
                                 )
@@ -79,8 +80,8 @@ struct NellWorkoutStartView: View {
                             } label: {
                                 HStack(spacing: Theme.Spacing.sm) {
                                     WorkoutMotionView(
-                                        title: plan.orderedSteps.first?.title ?? plan.title,
-                                        type: plan.orderedSteps.first?.type,
+                                        references: plan.illustrationReferences,
+                                        fallbackTitle: plan.title,
                                         presentation: .compact
                                     )
                                     .frame(width: 58)

@@ -71,8 +71,8 @@ struct NellWorkoutPlansView: View {
         NellCard {
             NellAdaptiveRow(spacing: Theme.Spacing.md) {
                 WorkoutMotionView(
-                    title: plan.orderedSteps.first?.title ?? plan.title,
-                    type: plan.orderedSteps.first?.type,
+                    references: plan.illustrationReferences,
+                    fallbackTitle: plan.title,
                     presentation: .compact
                 )
                 .frame(width: 56)
@@ -133,7 +133,8 @@ struct NellWorkoutPlanDetailView: View {
 
             if let firstStep = plan.orderedSteps.first {
                 WorkoutMotionView(
-                    title: firstStep.title,
+                    references: [firstStep.exerciseIDSnapshot, firstStep.title].compactMap { $0 },
+                    fallbackTitle: firstStep.title,
                     type: firstStep.type,
                     presentation: .hero,
                     showsLabels: true
@@ -165,6 +166,7 @@ struct NellWorkoutPlanDetailView: View {
                                         .background(NellPalette.primary, in: Capsule())
                                     WorkoutMotionRow(
                                         title: step.title,
+                                        exerciseReference: step.exerciseIDSnapshot,
                                         type: step.type,
                                         detail: stepSummary(step)
                                     )
@@ -301,7 +303,8 @@ struct NellExerciseDetailView: View {
     private var savedSnapshotDetail: some View {
         NellScreen {
             WorkoutMotionView(
-                title: step.title,
+                references: [step.exerciseIDSnapshot, step.title].compactMap { $0 },
+                fallbackTitle: step.title,
                 type: step.type,
                 presentation: .hero,
                 showsLabels: true

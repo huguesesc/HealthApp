@@ -126,8 +126,8 @@ struct NellTrainHomeView: View {
                     }
                     Spacer()
                     WorkoutMotionView(
-                        title: plan.orderedSteps.first?.title ?? plan.title,
-                        type: plan.orderedSteps.first?.type,
+                        references: plan.illustrationReferences,
+                        fallbackTitle: plan.title,
                         presentation: .compact
                     )
                     .frame(width: 72)
@@ -172,8 +172,8 @@ struct NellTrainHomeView: View {
                         NavigationLink { NellWorkoutPlanDetailView(plan: plan) } label: {
                             HStack(spacing: Theme.Spacing.sm) {
                                 WorkoutMotionView(
-                                    title: plan.orderedSteps.first?.title ?? plan.title,
-                                    type: plan.orderedSteps.first?.type,
+                                    references: plan.illustrationReferences,
+                                    fallbackTitle: plan.title,
                                     presentation: .compact
                                 )
                                 .frame(width: 58)
@@ -368,7 +368,8 @@ struct NellWorkoutProgressBadge: View {
             NellProgressRing(progress: session.progressFraction, lineWidth: 6)
                 .accessibilityHidden(true)
             WorkoutMotionView(
-                title: session.currentStep?.title ?? session.titleSnapshot,
+                references: session.currentStepIllustrationReferences,
+                fallbackTitle: session.currentStep?.title ?? session.titleSnapshot,
                 type: session.currentStep?.type,
                 presentation: .compact
             )
